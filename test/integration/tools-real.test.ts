@@ -144,7 +144,7 @@ describe.skipIf(!zgAvailable())("真实宿主：工具执行面", () => {
     it("三个工具经官方注册入口登记，且参数表过官方 JSON Schema 子集校验", async () => {
       const host = await startHost();
       try {
-        const names = host.ctx.tools.schemas().map((row) => row.name);
+        const names = host.ctx.tools.getAll().map((row) => row.name);
         // 契约是「登记这三枚、且只有这三枚」；登记顺序不是本用例的承诺（顺序变了不该红）。
         expect(names.toSorted()).toStrictEqual(["zg_index", "zg_search", "zg_status"]);
         for (const name of names) {
@@ -189,7 +189,7 @@ describe.skipIf(!zgAvailable())("真实宿主：工具执行面", () => {
       const host = await startHost({ settings: false });
       try {
         // 缺席的那一行 inject 仍在等 ⇒ 插件 fiber 未激活，工具一个都没注册。
-        expect(host.ctx.tools.schemas()).toStrictEqual([]);
+        expect(host.ctx.tools.getAll()).toStrictEqual([]);
       } finally {
         await host.dispose();
       }

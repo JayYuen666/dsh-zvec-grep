@@ -86,6 +86,7 @@ import type { SessionStore, SessionHeader } from "@deepseek-ai/dsh-session";
 // dsh-shell 的执行词表直接用它交出的类型名；SystemPrompt / TimerService 是
 // cordis Service 类（private/protected 字段 → 名义比较），只能经 Pick<> 取方法子集投影。
 import type { ShellExecutor, ShellRunResult } from "@deepseek-ai/dsh-shell";
+import type { SandboxExecutionPolicy } from "@deepseek-ai/dsh-sandbox";
 import type { SystemPrompt } from "@deepseek-ai/dsh-system-prompt";
 // 官方内容块（type-only：dsh-tools 自己也从这里取 ContentBlock，值导入会破坏 host.js 自包含）。
 // 只取 TextBlock 而不是 ContentBlock——理由见 textBlock 的注释。
@@ -134,11 +135,13 @@ import type { GuardExecution } from "./lib/routing.ts";
 // 解锁表的键，也持有额度记录，取的都是判据侧而不是门禁编排侧。
 import { normalizeRoot, pathsRelated } from "./lib/search-predicates.ts";
 import type { SearchUnlock } from "./lib/search-predicates.ts";
-import { runtimePlatform } from "./lib/platform.ts";
+import { runtimePlatform, stripTrailingSeparators } from "./lib/platform.ts";
 import type { PathPlatform } from "./lib/platform.ts";
 // 活跃重建的统一状态源：占位互斥、作业 id 补写时机、等待者唤醒都在这一层。
 import { createRebuildRegistry } from "./lib/rebuild-state.ts";
 import type { ActiveRebuild, RebuildRegistry } from "./lib/rebuild-state.ts";
+// 沙箱策略随会话下发：解析、并进 shell 请求、降级尾注三件事同住一层（issue #4）。
+import { sandboxPolicyNote, sandboxPolicyOf, withSandboxPolicy } from "./lib/sandbox-policy.ts";
 // zg 结构化失败的识别层：错误文案与「要不要排队等锁」两条路径同源于此。
 import { classifyConcurrentFailure, DaemonCallFailureError } from "./lib/zg-errors.ts";
 import { ZG_TOOL_ERROR_CODES, ZgToolError } from "./lib/zg-tool-error.ts";
@@ -154,18 +157,19 @@ import {
   LOCALE_SETTINGS_NAMESPACE,
   messagesFor,
   resolveLocalePreference,
-} from "@jayyuen66/dsh-plugin-shared/lib/locale";
+  truncateEnd,
+  truncateStart,
+  isRecord,
+  errorText,
+  claimInstance,
+} from "@jayyuen66/dsh-plugin-shared/tool";
 // 代理对安全的定长截断（截去前半已交官方 output-retention，截去后半仍在本仓；
 // 语义与官方件的实测差异见 shared/lib/text.ts 头注释）：本包的切点
 // 吃的是**仓库文件内容**（CJK 密度最高的那道流），裸 slice 会在切点留下孤立高/低代理，
 // 而这三处的产物都进会话日志（失败消息 / 成功结果里的 stderr 注）。
-import { truncateEnd, truncateStart } from "@jayyuen66/dsh-plugin-shared/lib/text";
-import { isRecord } from "@jayyuen66/dsh-plugin-shared/lib/record";
-import { errorText } from "@jayyuen66/dsh-plugin-shared/lib/errors";
 // 双路径装载的自保：market 热挂子树与 bundle 层会各跑一次 apply，注册面在第二遍撞名即抛。
-// 判据与取舍见 `@jayyuen66/dsh-plugin-shared/lib/instance-lock` 的头注释（本模块已收进 shared，
+// 判据与取舍见 `@jayyuen66/dsh-plugin-shared/tool` 的头注释（本模块已收进 shared，
 // 各插件仓不再各留一份副本）。
-import { claimInstance } from "@jayyuen66/dsh-plugin-shared/lib/instance-lock";
 // 工作区重建的宿主读取接口（官方 Typert Remote）与它背后的作业编排：起写操作、登记、
 // 状态投影、卸载统一处理都在那一层，设置卡与模型侧后台索引共用同一个 spawn/attach。
 import { attachIndexWrite, installRebuildRemote, spawnIndexWrite } from "./lib/rebuild-remote.ts";
@@ -225,7 +229,7 @@ const STDERR_NOTE_CHARS = 400;
  * 单实例锁的服务名。dshmarket 热挂子树与 bundle 层会各跑一次 `apply`，第二遍的注册面会撞
  * 「同名已注册」而把 fiber 打成 failed；抢这把锁能把第二遍安静地挡在注册面之外。
  * 取包名形态而**不带随机后缀**：名字必须每一份实例都算出同一个串才可能互斥，随机后缀等于
- * 谁都能抢到。判据与边界见 shared 的 `lib/instance-lock` 头注释。
+ * 谁都能抢到。判据与边界见 shared `instance-lock` 的头注释（现经 `./tool` 导出）。
  */
 const INSTANCE_LOCK_KEY = "@jayyuen66/dsh-zvec-grep/instance";
 
@@ -238,7 +242,7 @@ const INSTANCE_LOCK_KEY = "@jayyuen66/dsh-zvec-grep/instance";
  *  另有**非 volatile** 部署值（searchTimeoutMs / statusTimeoutMs / indexTimeoutMs /
  *  stdoutMaxBytes / clientMode / rebuildWaitMs，以及远程 embedding 的三项开关，见各字段
  *  注释）：装载期被填成普通值，不经 `.get()`，也不占设置卡（宿主 describe() 只投影
- *  volatile 字段）——cordis.yml 的行 config 是它们唯一的改值入口（参照 ctx-observe 的
+ *  volatile 字段）——cordis.yml 的行 config 是它们唯一的改值入口（参照同类插件的
  *  fallbackWindow 同款形态）。 */
 export interface Config {
   /** volatile 引用的**值**可以是 undefined：官方 Volatile 的 d.ts 原文写着 get() 的返回
@@ -893,10 +897,11 @@ function createZgServerGate(
  * 不主动开 7999 端口）；只有用户显式选了 mcp，拉起 daemon（以及随之而来的回环监听）
  * 才是用户显式同意过的行为。
  *
- * token 纪律：只在插件自启时生成（crypto.randomBytes，仅存本插件内存），同一位经
- * env 喂给所有 CLI lane 子进程（含探测）、经 Bearer 喂给 MCP 调用——四路必须同源，
- * 否则 CLI 走 server 模式就会撞 401。用户自己起的 daemon（默认无鉴权）本插件不生成、
- * 不下发任何 token。已知限制写在 daemonStartFailed 文案里：插件重启后 token 失忆。
+ * token 纪律：只在插件自启时生成（crypto.randomBytes），持久化到 `<ZVEC_GREP_HOME 或
+ * ~/.zvec-grep>/dsh-zvec-grep.token`（0600）；同一枚经 env 喂给所有 CLI lane 子进程（含探测）、
+ * 经 Bearer 喂给 MCP 调用——四路必须同源，否则 CLI 走 server 模式就会撞 401。重启时从该文件
+ * 读回复用，文件丢失才是需要手工收尾的已知形态。用户自己起的 daemon（默认无鉴权）本插件不生成、
+ * 不下发任何 token。
  */
 interface DaemonHandle {
   /** 仅插件自启 daemon 后非空；CLI lane env 与 MCP Bearer 同源。 */
@@ -1127,8 +1132,76 @@ function registerDaemonShutdown(options: {
  * 这一形状。
  */
 const HIT_LINE_PREFIX = /^\s*#\d+\s+(?<rest>\S.*)$/u;
-/** rest 尾部的 `score=<分>` 装饰（--preview detail 的头行带它；整数与四位小数两种形态）。 */
-const TRAILING_SCORE = /\s+score=-?\d+(?:\.\d+)?$/u;
+
+/** JS `\s` 的等价判定（含 U+FEFF）。逐码点判，避免在反向扫描里反复编译单字符正则。 */
+function isWhitespaceCode(code: number | undefined): boolean {
+  return (
+    code !== undefined &&
+    ((code >= 9 && code <= 13) ||
+      code === 32 ||
+      code === 160 ||
+      code === 5760 ||
+      (code >= 8192 && code <= 8202) ||
+      code === 8232 ||
+      code === 8233 ||
+      code === 8239 ||
+      code === 8287 ||
+      code === 12_288 ||
+      code === 65_279)
+  );
+}
+
+/** ASCII 数字：`score=` 的整数与小数段只认 0-9。 */
+function isAsciiDigitCode(code: number | undefined): boolean {
+  return code !== undefined && code >= 48 && code <= 57;
+}
+
+/**
+ * 去掉命中头行尾部的 ` score=<分>` 装饰。
+ *
+ * 不用 `/\s+score=...$/`：无 `^` 锚定的 `\s+` 会在「一长串空白后跟非 score 文本」的输入上
+ * 从每个起点重扫，实测 8 万个空格要 3.4s（CodeQL js/polynomial-redos）。这里从尾部
+ * 一次扫描：先定位最后一个 `score=`，再按 `-?\d+(?:\.\d+)?` 线性吃掉分值，最后回退
+ * 整段空白；任一步不符就原样返回。
+ * @param text - 命中头行 `#N ` 之后的原文
+ * @returns 去掉尾部分值装饰的文本
+ */
+function stripTrailingScore(text: string): string {
+  const marker = "score=";
+  const at = text.lastIndexOf(marker);
+  if (at === -1) {
+    return text;
+  }
+  let index = at + marker.length;
+  if (text[index] === "-") {
+    index += 1;
+  }
+  const integerStart = index;
+  while (isAsciiDigitCode(text.codePointAt(index))) {
+    index += 1;
+  }
+  if (index === integerStart) {
+    return text;
+  }
+  if (text[index] === ".") {
+    index += 1;
+    const fractionStart = index;
+    while (isAsciiDigitCode(text.codePointAt(index))) {
+      index += 1;
+    }
+    if (index === fractionStart) {
+      return text;
+    }
+  }
+  if (index !== text.length) {
+    return text;
+  }
+  let start = at;
+  while (isWhitespaceCode(text.codePointAt(start - 1))) {
+    start -= 1;
+  }
+  return start === at ? text : text.slice(0, start);
+}
 
 export function hitSummary(
   stdoutText: string,
@@ -1139,10 +1212,8 @@ export function hitSummary(
   const locations = new Set<string>();
   for (const line of stdoutText.split("\n")) {
     const rest = HIT_LINE_PREFIX.exec(line)?.groups?.["rest"];
-    // 剥尾部分值装饰在代码里做而不是正则里：`.*?` 与 `\s+` 相邻会被 lint 判成
-    // 多项式回溯（super-linear backtracking），贪心 `.*` + 尾部定式剥离是线性的。
     if (rest !== undefined) {
-      locations.add(rest.replace(TRAILING_SCORE, ""));
+      locations.add(stripTrailingScore(rest));
     }
   }
   if (locations.size === 0) {
@@ -1168,6 +1239,18 @@ class RebuildLockBusyError extends ZgToolError {
   }
 }
 
+/** 结果正文 = 命令输出 + 成功注脚 + 命中摘要 + 降级尾注；空项一律不入列。 */
+function joinResultText(
+  text: string,
+  notes: readonly string[],
+  summary: string | null,
+  degradeNote: string,
+): string {
+  const extras = summary === null ? notes : [...notes, summary];
+  const withDegrade = degradeNote === "" ? extras : [...extras, degradeNote];
+  return withDegrade.length > 0 ? `${text}\n${withDegrade.join("\n")}` : text;
+}
+
 async function runForegroundOnce(
   host: HostCtx,
   command: string,
@@ -1179,6 +1262,10 @@ async function runForegroundOnce(
     stdoutMaxBytes: number;
     messages: ZvecGrepMessages;
     summaryLimit?: number | undefined;
+    /** 会话解析出的沙箱策略；缺省时 shell 用自己的默认（无会话）策略。 */
+    sandboxPolicy?: SandboxExecutionPolicy | undefined;
+    /** 策略未下发时的尾注（见 sandboxPolicyNote）；正常下发时是空串。 */
+    sandboxDegradeNote: string;
     /**
      * 失败返回路径上的旁路。返回字符串则该次失败**不算失败**，它就是这一条命令要的答案。
      *
@@ -1190,14 +1277,19 @@ async function runForegroundOnce(
     resolveFailure?: ((failure: string, result: ShellRunResult) => string | null) | undefined;
   },
 ): Promise<string> {
-  const spec = host.shell.resolve({
-    command,
-    workdir,
-    timeoutMs,
-    stdoutMaxBytes: opts.stdoutMaxBytes,
-    signal: opts.signal,
-    ...(opts.env ? { env: opts.env } : {}),
-  });
+  const spec = host.shell.resolve(
+    withSandboxPolicy(
+      {
+        command,
+        workdir,
+        timeoutMs,
+        stdoutMaxBytes: opts.stdoutMaxBytes,
+        signal: opts.signal,
+        ...(opts.env ? { env: opts.env } : {}),
+      },
+      opts.sandboxPolicy,
+    ),
+  );
   const exec = await host.shell.execute(spec);
   const result = await exec.result();
   // CLI 子进程的 env 里有自启 token：上游若把 env 回显进 stdout/stderr，工具回执（进会话
@@ -1242,8 +1334,7 @@ async function runForegroundOnce(
     opts.summaryLimit === undefined
       ? null
       : hitSummary(text, opts.summaryLimit, result.stdout.truncated, opts.messages);
-  const extras = summary === null ? notes : [...notes, summary];
-  return extras.length > 0 ? `${text}\n${extras.join("\n")}` : text;
+  return joinResultText(text, notes, summary, opts.sandboxDegradeNote);
 }
 
 /** 等待期间被取消时的出路（与 zg 自身被中止区分开：这里等的是重建，不是命令）。 */
@@ -1314,6 +1405,10 @@ async function runForeground(
     stdoutMaxBytes: number;
     messages: ZvecGrepMessages;
     summaryLimit?: number | undefined;
+    /** 会话解析出的沙箱策略；缺省时 shell 用自己的默认（无会话）策略。 */
+    sandboxPolicy?: SandboxExecutionPolicy | undefined;
+    /** 策略未下发时的尾注（见 sandboxPolicyNote）；正常下发时是空串。 */
+    sandboxDegradeNote: string;
     /**
      * 重建感知：同根有本插件的活跃重建时，等它落定后重试一次。
      * 不传就是原先的「失败即失败」语义——**索引命令**不传（它自己就是那条重建）。
@@ -1329,6 +1424,8 @@ async function runForeground(
     stdoutMaxBytes: opts.stdoutMaxBytes,
     messages: opts.messages,
     summaryLimit: opts.summaryLimit,
+    sandboxPolicy: opts.sandboxPolicy,
+    sandboxDegradeNote: opts.sandboxDegradeNote,
     resolveFailure: opts.resolveFailure,
   };
   const wait = opts.rebuildWait;
@@ -1383,8 +1480,16 @@ function readEnforceSearchFirst(config: Config): boolean {
   return config.enforceSearchFirst.get() ?? true;
 }
 
-/** win32 路径末尾分隔符（比较键去掉它；盘符根 `C:\` 会在折叠后成为 `c:`，两侧一致即可）。 */
-const WIN32_TRAILING_SEPARATORS = /\\+$/u;
+/** win32 比较键：剥扩展长度前缀、统一 `\`、去尾分隔符并转小写（NTFS 大小写不敏感）。 */
+function comparableWin32Path(root: string): string {
+  let extended = root;
+  if (root.startsWith("\\\\?\\UNC\\")) {
+    extended = `\\\\${root.slice("\\\\?\\UNC\\".length)}`;
+  } else if (root.startsWith("\\\\?\\")) {
+    extended = root.slice(4);
+  }
+  return stripTrailingSeparators(extended.replaceAll("/", "\\")).toLowerCase();
+}
 
 /**
  * 归一路径的跨平台可比形式：
@@ -1401,13 +1506,7 @@ const WIN32_TRAILING_SEPARATORS = /\\+$/u;
  */
 export function comparablePath(root: string, platform: string = process.platform): string {
   if (platform === "win32") {
-    let extended = root;
-    if (root.startsWith("\\\\?\\UNC\\")) {
-      extended = `\\\\${root.slice("\\\\?\\UNC\\".length)}`;
-    } else if (root.startsWith("\\\\?\\")) {
-      extended = root.slice(4);
-    }
-    return extended.replaceAll("/", "\\").replace(WIN32_TRAILING_SEPARATORS, "").toLowerCase();
+    return comparableWin32Path(root);
   }
   return platform === "darwin" && root.startsWith("/private/")
     ? root.slice("/private".length)
@@ -1797,7 +1896,7 @@ const configSchema = Schema.object({
     .max(WINDOW_MAX)
     .default(DEFAULT_UNLOCK_WINDOW_MIN)
     .volatile(),
-  // ── 非 volatile 部署值（形态照 ctx-observe 的 fallbackWindow）──
+  // ── 非 volatile 部署值（形态照同类实现的 fallbackWindow）──
   // 不标 .volatile() ⇒ 不进设置卡（宿主 describe() 只投影 volatile 字段），装载期被
   // cordis 填成普通值交进 apply；cordis.yml 的行 config 是改值入口。默认值与上方常量
   // 唯一来源（常量只在 .default() 这里被引用，运行期消费点一律现读 config）。min(1) 挡掉
@@ -2200,16 +2299,21 @@ interface PluginRuntime {
   daemonClient: DaemonClient;
   /**
    * 会话沿父链上溯时用的会话查询接口（官方 `ctx.sessions` 的 `get`）。宿主没装会话存储时
-   * 为 undefined，`rootSessionKeyOf` 随之退化成「有父用父、无父用自己」——不抛错、不阻断。
+   * 为 undefined，`rootSessionKeyOf` 随之退化成「有 subagent 父用父、无父用自己」——不抛错、不阻断。
    *
    * 返回字段的类型直接取自官方 `SessionHeader`，不本地复述：官方改字段名即编译失败。
    * 字段写成可选（而不是 `Pick<>`）：本仓开了 exactOptionalPropertyTypes，而下面那条
-   * 实现的 `{ parentSession: found.header.parentSession }` 会显式带上 undefined 键。
+   * 实现的 `{ parentSession: ..., origin: ... }` 会显式带上 undefined 键。
    * lookup 形参仍收 `string`——它接的就是 header 里读出的未加宽字符串，改成带 `brand` 标记的
    * `SessionId` 只会逼出一处断言或一次运行时转换，没有收益（见 lib/routing.ts 的 rootSessionKeyOf）。
    */
   sessionParent:
-    | ((id: string) => { parentSession?: SessionHeader["parentSession"] } | undefined)
+    | ((id: string) =>
+        | {
+            parentSession?: SessionHeader["parentSession"];
+            origin?: SessionHeader["origin"];
+          }
+        | undefined)
     | undefined;
   /**
    * 官方作业注册表每次用时现读（不存引用，理由见 lib/rebuild-remote.ts 的类文档）。
@@ -2609,11 +2713,14 @@ async function runSearchTool(
     await backgroundSupportFor(runtime, args["refresh"], mode, channel === "indexed"),
   );
   // 超时/stdout 上限是部署值：现读 Config（非 volatile 普通值，行 config 可改）。
+  const sandbox = sandboxPolicyOf(host, exec);
   const raw = await runForeground(host, command, workdir, config.searchTimeoutMs, {
     signal: exec.signal,
     env: zgEnv(config, runtime.daemonEnv()),
     stdoutMaxBytes: config.stdoutMaxBytes,
     messages,
+    sandboxPolicy: sandbox.policy,
+    sandboxDegradeNote: sandboxPolicyNote(sandbox, messages),
     // 命中摘要（仅 search）：limit 用与命令同一取值规则（省略回默认、越界拒绝），摘要规则与实际请求一致。
     // 穷举模式的输出没有 `hits:` 计数行，摘要会按「不数就不谎称」自动不出——不必特判。
     summaryLimit: resolveLimit(searchArgs.limit, messages),
@@ -2707,14 +2814,19 @@ function indexToolParameters(registered: ZvecGrepMessages): ToolParameters {
  * @param runtime apply 的运行时依赖
  * @param root 已过授权与存在性预检的工作区
  * @param indexArgs 已归一 root 的索引入参
- * @param messages 本次 execute 现取的文案表
+ * @param context 本次执行：`exec` 用来按会话解析沙箱策略（后台索引的边界与会话工作区一致），`messages` 是本次现取的文案表
  * @returns 交给官方 output schema 的 `{ text }`
  */
+interface BackgroundIndexContext {
+  readonly exec: ToolExec;
+  readonly messages: ZvecGrepMessages;
+}
+
 async function startBackgroundIndex(
   runtime: PluginRuntime,
   root: string,
   indexArgs: IndexArgs,
-  messages: ZvecGrepMessages,
+  context: BackgroundIndexContext,
   claimed: ActiveRebuild,
 ): Promise<{ text: string }> {
   const routes: IndexWriteRoutes = {
@@ -2735,15 +2847,25 @@ async function startBackgroundIndex(
   // 容量、也没人能收的 zg 比不起更糟——它会一直占着同根的写锁，把这棵树的后续索引全堵死。
   if (runtime.jobsOf() === undefined) {
     runtime.rebuilds.release(root, claimed);
-    throw new ZgToolError(ZG_TOOL_ERROR_CODES.daemonUnavailable, messages.endpointJobsUnavailable);
+    throw new ZgToolError(
+      ZG_TOOL_ERROR_CODES.daemonUnavailable,
+      context.messages.endpointJobsUnavailable,
+    );
   }
   const embedding = readDefaultEmbedding(runtime.config);
-  const spawned = await spawnIndexWrite(routes, messages, indexArgs, embedding);
+  const sandbox = sandboxPolicyOf(runtime.host, context.exec);
+  const spawned = await spawnIndexWrite(
+    routes,
+    context.messages,
+    indexArgs,
+    embedding,
+    sandbox.policy,
+  );
   if ("error" in spawned) {
     runtime.rebuilds.release(root, claimed);
     throw new ZgToolError(ZG_TOOL_ERROR_CODES.commandFailed, spawned.error);
   }
-  const attached = attachIndexWrite(routes, root, messages, spawned, claimed);
+  const attached = attachIndexWrite(routes, root, context.messages, spawned, claimed);
   if ("error" in attached) {
     runtime.rebuilds.release(root, claimed);
     throw new ZgToolError(ZG_TOOL_ERROR_CODES.commandFailed, attached.error);
@@ -2754,13 +2876,13 @@ async function startBackgroundIndex(
   // 在占位存在时 claim 必返回 null（只跟随或答「在飞」），所以占位不可能在这段里被释放或顶替，
   // 那条兜底永远走不到。将来若在这行之前插进新的 await，必须把 kill + 报「在飞」加回来。
   runtime.rebuilds.attach(root, attached.jobId, claimed);
-  return {
-    text: fill(messages.indexBackgroundStarted, {
-      root,
-      jobId: attached.jobId,
-      command: spawned.command,
-    }),
-  };
+  const started = fill(context.messages.indexBackgroundStarted, {
+    root,
+    jobId: attached.jobId,
+    command: spawned.command,
+  });
+  const note = sandboxPolicyNote(sandbox, context.messages);
+  return { text: note === "" ? started : `${started}\n${note}` };
 }
 
 async function runIndexTool(
@@ -2802,7 +2924,7 @@ async function runIndexTool(
       return { text: fill(messages.indexRebuildInFlight, { root }) };
     }
     if (background) {
-      return startBackgroundIndex(runtime, root, indexArgs, messages, claimed);
+      return startBackgroundIndex(runtime, root, indexArgs, { exec, messages }, claimed);
     }
     foregroundClaim = claimed;
   }
@@ -2822,11 +2944,14 @@ async function runIndexTool(
       readClientMode(config, messages),
       allowRemoteEmbedding(config),
     );
+    const sandbox = sandboxPolicyOf(host, exec);
     const text = await runForeground(host, command, workdir, config.indexTimeoutMs, {
       signal: exec.signal,
       env: zgEnv(config, runtime.daemonEnv()),
       stdoutMaxBytes: config.stdoutMaxBytes,
       messages,
+      sandboxPolicy: sandbox.policy,
+      sandboxDegradeNote: sandboxPolicyNote(sandbox, messages),
     });
     // 前台 zg_index 落定（建/重建/drop 都真删真建 .zvec-grep/）：该根的探测缓存当场
     // 失效——`result: true` 的条目若只等 TTL 过期，60 秒内门禁仍按「已建索引」拦
@@ -2902,11 +3027,14 @@ async function runStatusTool(
     messages,
     readClientMode(config, messages),
   );
+  const sandbox = sandboxPolicyOf(host, exec);
   const text = await runForeground(host, command, workdir, config.statusTimeoutMs, {
     signal: exec.signal,
     env: zgEnv(config, runtime.daemonEnv()),
     stdoutMaxBytes: config.stdoutMaxBytes,
     messages,
+    sandboxPolicy: sandbox.policy,
+    sandboxDegradeNote: sandboxPolicyNote(sandbox, messages),
     // 与检索同一套等待：重建恰在这次查询前落定时，不必让模型看到一次无意义的失败。
     rebuildWait: { root, rebuilds, maxWaitMs: config.rebuildWaitMs },
     // `--check-ready` 的非零退出码**就是**答案：就绪报告仍在 stdout 上，走普通失败路径会
@@ -3206,7 +3334,9 @@ function apply(ctx: Context, config: Config): void {
       const sessions: SessionsFace | undefined = host.get("sessions");
       const found =
         sessions === undefined ? undefined : sessions.list().find((entry) => entry.id === id);
-      return found === undefined ? undefined : { parentSession: found.header.parentSession };
+      return found === undefined
+        ? undefined
+        : { parentSession: found.header.parentSession, origin: found.header.origin };
     },
   };
 

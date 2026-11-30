@@ -7,7 +7,7 @@
 //   · systemPrompt 只留摘要（messages.routingSummary），逐条对应「不照做会被拦」；
 //   · 全文注册成 skill，模型按名加载（`skill({ name: "zvec-grep" })`）。
 //
-// **注册动作本身已经收进 shared**：`@jayyuen66/dsh-plugin-shared/lib/skill` 的
+// **注册动作本身已经收进 shared**：`@jayyuen66/dsh-plugin-shared/tool` 的
 // `registerSkill(ctx, spec)` 承担「取可选服务 → 判形状 → register → 回布尔」的全过程
 // （含「正文为空不注册」）。本文件只剩两样本仓自己的东西：skill 名，与把三份文本收成
 // spec 的那一层。此前三个带常驻提示词的插件各写一遍同一段正文，逐行同构——留着没有意义。
@@ -24,8 +24,7 @@
 //
 // 名字用 kebab-case（`isSkillName` 的语法），与工具名前缀区分开：工具是 zg_search /
 // zg_index / zg_status，skill 是 zvec-grep。
-import { registerSkill } from "@jayyuen66/dsh-plugin-shared/lib/skill";
-import type { SkillRegistryContext } from "@jayyuen66/dsh-plugin-shared/lib/skill";
+import { registerSkill, type SkillRegistryContext } from "@jayyuen66/dsh-plugin-shared/tool";
 
 /** skill 名：kebab-case，也是模型用 skill 工具加载时的入参。 */
 export const SKILL_NAME = "zvec-grep";

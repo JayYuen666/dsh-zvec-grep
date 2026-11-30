@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" id="dsh-zg-settings" width="1180" height="720" viewBox="0 0 1180 720" role="img" aria-labelledby="dsh-zg-settings-title" aria-describedby="dsh-zg-settings-desc" xml:lang="zh-CN" font-family="Inter, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif" font-size="14" fill="#f2f5fb">
+  <title id="dsh-zg-settings-title">DSH 插件 · 设置卡：七个字段，三道检索门</title>
+  <desc id="dsh-zg-settings-desc">zvec-grep 设置卡共七个字段：检索默认三项、search-first 门三项、传输一项。字段在下一次调用时现读；换 defaultEmbedding 后必须 Rebuild。</desc>
+  <defs>
+    <linearGradient id="dsh-zg-settings-bg" x2="100%" y2="100%"><stop offset="0" stop-color="#0a1414"/><stop offset="1" stop-color="#080f10"/></linearGradient>
+    <linearGradient id="dsh-zg-settings-accent"><stop offset="0" stop-color="#2dd4bf"/><stop offset="1" stop-color="#60a5fa"/></linearGradient>
+    <linearGradient id="dsh-zg-settings-stripe"><stop offset="0" stop-color="#2dd4bf" stop-opacity=".55"/><stop offset=".5" stop-color="#60a5fa" stop-opacity=".55"/><stop offset="1" stop-color="#2dd4bf" stop-opacity=".55"/></linearGradient>
+    <linearGradient id="dsh-zg-settings-chip"><stop offset="0" stop-color="#2dd4bf" stop-opacity=".16"/><stop offset="1" stop-color="#60a5fa" stop-opacity=".10"/></linearGradient>
+    <linearGradient id="dsh-zg-settings-tile" x2="100%" y2="100%"><stop offset="0" stop-color="#2dd4bf" stop-opacity=".20"/><stop offset="1" stop-color="#149488" stop-opacity=".24"/></linearGradient>
+    <radialGradient id="dsh-zg-settings-glow-a" gradientUnits="userSpaceOnUse" cx="1014.8" cy="0" r="330"><stop offset="0" stop-color="#2dd4bf" stop-opacity=".22"/><stop offset="1" stop-color="#2dd4bf" stop-opacity="0"/></radialGradient>
+    <radialGradient id="dsh-zg-settings-glow-b" gradientUnits="userSpaceOnUse" cx="0" cy="720" r="300"><stop offset="0" stop-color="#60a5fa" stop-opacity=".14"/><stop offset="1" stop-color="#60a5fa" stop-opacity="0"/></radialGradient>
+    <pattern id="dsh-zg-settings-grid" width="34" height="34" patternUnits="userSpaceOnUse"><path d="M.5 0V34 M0 .5H34" fill="none" stroke="#fff" stroke-opacity=".05"/></pattern>
+  </defs>
+  <rect width="1180" height="720" fill="url(#dsh-zg-settings-bg)"/>
+  <rect width="1180" height="720" fill="url(#dsh-zg-settings-glow-a)"/><rect width="1180" height="720" fill="url(#dsh-zg-settings-glow-b)"/>
+  <rect width="1180" height="720" fill="url(#dsh-zg-settings-grid)"/><rect width="1180" height="3" fill="url(#dsh-zg-settings-stripe)" opacity=".9"/>
+  <g fill="#fff" fill-opacity=".045" stroke="#fff" stroke-opacity=".10"><rect x="56" y="144" width="692" height="484" rx="12"/><rect x="772" y="144" width="352" height="484" rx="12"/></g>
+  <path d="M80 205.5H724 M80 359.5H724 M80 531.5H724 M796 205.5H1100 M796 292.5H1100 M796 379.5H1100 M796 466.5H1100 M796 553.5H1100 M56 650.5H1124" fill="none" stroke="#fff" stroke-opacity=".10"/>
+  <g fill="url(#dsh-zg-settings-tile)" stroke="#2dd4bf" stroke-opacity=".28">
+    <rect x="1072" y="36" width="52" height="52" rx="16"/><rect x="80" y="159" width="32" height="32" rx="9"/><rect x="796" y="159" width="32" height="32" rx="9"/>
+  </g>
+  <g fill="url(#dsh-zg-settings-chip)" stroke="#2dd4bf" stroke-opacity=".4">
+    <rect x="928" y="47" width="128" height="30" rx="15"/><rect x="652" y="162" width="72" height="26" rx="13"/><rect x="1004" y="162" width="96" height="26" rx="13"/>
+    <rect x="676" y="214" width="48" height="22" rx="11"/><rect x="676" y="368" width="48" height="22" rx="11"/><rect x="676" y="540" width="48" height="22" rx="11"/>
+  </g>
+  <g fill="none" stroke="#2dd4bf" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+    <path transform="translate(1086 50)" d="M4 21v-7 M4 10V3 M12 21v-9 M12 8V3 M20 21v-5 M20 12V3 M1 14h6 M9 8h6 M17 16h6"/>
+    <g transform="translate(87 166) scale(.75)" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.3-4.3"/></g>
+    <path transform="translate(803 166) scale(.75)" stroke-width="2" d="M3 12a9 9 0 0 1 9-9a9.75 9.75 0 0 1 6.74 2.74L21 8 M21 3v5h-5 M21 12a9 9 0 0 1-9 9a9.75 9.75 0 0 1-6.74-2.74L3 16 M8 16H3v5"/>
+  </g>
+  <text x="56" y="45" font-size="13" font-weight="700" fill="url(#dsh-zg-settings-accent)">DSH 插件 · 设置卡</text>
+  <text x="56" y="84" font-size="33" font-weight="700">七个字段，三道检索门</text>
+  <text x="56" y="116" font-size="15" fill="#94a0b6" fill-opacity=".85">卡是说明；部署的十一项在卡外，改 config: 后重启。</text>
+  <circle cx="946" cy="62" r="3.5" fill="#2dd4bf"/><text x="958" y="66.5" font-size="13" font-weight="700" fill="#2dd4bf">7 字段 · 现读</text>
+  <g font-size="18" font-weight="700"><text x="124" y="182">卡上七项</text><text x="840" y="182">怎么读</text></g>
+  <g text-anchor="middle" font-size="12" font-weight="700" fill="#2dd4bf">
+    <text x="688" y="179">3 组</text><text x="1052" y="179">不改代码</text>
+    <text x="700" y="229">3 项</text><text x="700" y="383">3 项</text><text x="700" y="555">1 项</text>
+  </g>
+  <text x="80" y="230" font-size="16" font-weight="700">检索默认</text>
+  <text x="80" y="256" font-weight="700"><tspan font-family="Consolas, 'Liberation Mono', monospace">defaultEmbedding</tspan><tspan x="454" fill="#2dd4bf">local/qwen3-embedding-0.6b</tspan></text>
+  <text x="80" y="275" fill="#d6deec" fill-opacity=".82">建索引与检索共用这一枚；切换后必须 Rebuild</text>
+  <text x="80" y="299" font-weight="700"><tspan font-family="Consolas, 'Liberation Mono', monospace">defaultLimit</tspan><tspan x="454" fill="#2dd4bf">10 · 1–50</tspan></text>
+  <text x="80" y="318" fill="#d6deec" fill-opacity=".82">省略 limit 时，每组结果默认返回多少条命中</text>
+  <text x="80" y="342" font-weight="700"><tspan font-family="Consolas, 'Liberation Mono', monospace">hfEndpoint</tspan><tspan x="454" fill="#2dd4bf">https://modelscope.cn/models</tspan></text>
+  <text x="80" y="384" font-size="16" font-weight="700">search-first 门</text>
+  <text x="80" y="410" font-weight="700"><tspan font-family="Consolas, 'Liberation Mono', monospace">enforceSearchFirst</tspan><tspan x="454" fill="#2dd4bf">开</tspan></text>
+  <text x="80" y="429" fill="#d6deec" fill-opacity=".82">已建索引工作区先成功 zg_search，才放行 grep / rg</text>
+  <text x="80" y="453" font-weight="700"><tspan font-family="Consolas, 'Liberation Mono', monospace">grepBudgetPerSearch</tspan><tspan x="454" fill="#2dd4bf">3 · 1–20</tspan></text>
+  <text x="80" y="472" fill="#d6deec" fill-opacity=".82">每次成功索引检索发放 3 次配额</text>
+  <text x="80" y="496" font-weight="700"><tspan font-family="Consolas, 'Liberation Mono', monospace">unlockWindowMin</tspan><tspan x="454" fill="#2dd4bf">10 分钟 · 1–240</tspan></text>
+  <text x="80" y="515" fill="#d6deec" fill-opacity=".82">配额在取用时现判有效期</text>
+  <text x="80" y="556" font-size="16" font-weight="700">传输</text>
+  <text x="80" y="582" font-weight="700"><tspan font-family="Consolas, 'Liberation Mono', monospace">transport</tspan><tspan x="454" fill="#2dd4bf">auto · auto | cli | mcp</tspan></text>
+  <text x="80" y="601" fill="#d6deec" fill-opacity=".82">auto：daemon 就绪走 MCP，否则 CLI；mcp 缺席时拉起 daemon</text>
+  <text x="796" y="230" font-size="16" font-weight="700">下一次调用现读</text>
+  <text x="796" y="253" fill="#d6deec" fill-opacity=".82">七个字段都是 volatile；<tspan x="796" y="274">保存后下一次调用即生效。</tspan></text>
+  <text x="796" y="317" font-size="16" font-weight="700">换 embedding 必须 Rebuild</text>
+  <text x="796" y="340" fill="#d6deec" fill-opacity=".82">检索使用索引记录的模型；<tspan x="796" y="361">默认 embedding 改了要重建。</tspan></text>
+  <text x="796" y="404" font-size="16" font-weight="700">Rebuild 是动作</text>
+  <text x="796" y="427" fill="#d6deec" fill-opacity=".82">不是偏好；候选 root 来自<tspan x="796" y="448">daemon 白名单，同根锁串行。</tspan></text>
+  <text x="796" y="491" font-size="16" font-weight="700">卡外十一项</text>
+  <text x="796" y="514" fill="#d6deec" fill-opacity=".82">时间、缓冲、传输端点、远程 embedding<tspan x="796" y="535">与 root 审批都在 config: 里，改完重启。</tspan></text>
+  <path d="M797 568V605" fill="none" stroke="#2dd4bf" stroke-opacity=".55" stroke-width="2" stroke-linecap="round"/>
+  <text x="808" y="581" fill="#94a0b6" fill-opacity=".85">七个字段只改检索手感；<tspan x="808" y="601">部署边界在下一张图。</tspan></text>
+  <text x="590" y="675" text-anchor="middle" font-size="13" fill="#94a0b6" fill-opacity=".85">设置值下一次调用现读；Rebuild 不是设置项，换 embedding 后必须重建。</text>
+</svg>

@@ -2,6 +2,16 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The deviations below are deliberate: version headings carry no release date (publish times are recorded by the registry — `npm view <package> time`), and a release may add sections beyond the standard six, such as `Not changed, deliberately` and `Earlier`.
 
+## 0.1.22
+
+Moved to the shared 0.3.1 runtime entry points (`./tool` / `./client`) and rebuilt the host through `toolImportTransform` (the client still externalises `/client`). Path validation/normalisation (`assertAbsoluteRoot`, `normalizeAbsolutePath`), `shq` and `versionAtLeast` now come from shared; `lib/cli.ts` keeps only the message-table adapters, and the win32 path regressions move to a dedicated test. Remote readers use shared `parseOrThrow` / `remoteMounterOf`; the settings card uses `useCardDraft`. `@deepseek-ai/dsh-fs-patch` and `@rolldown/plugin-transform-imports` were added to devDependencies (peer window kept in step). The root-session key now follows `parentSession` only when `origin` is `subagent`; side sessions and ordinary forks keep their own quota. The zg 0.3.x contract and the tool surface are unchanged.
+
+- 发布面不再随包发 `types/` 声明；`exports["."]` 回到纯运行期映射。
+
+### Fixed
+
+- **sandboxPolicy 随会话下发（issue #4）**：`zg_search` / `zg_index` 前台与模型侧后台索引都按当前会话 `resolve({ session })` 并把结果交给 `shell.resolve`；此前不带字段时宿主回落到无会话默认策略（workspace-write 的 root 是部署目录），会话工作区里的 `.zvec-grep/locks/write-intent` 被判只读、检索与 grep/rg 门禁整体死锁。服务缺席、无会话、`resolve` 抛错三档都不带字段、不抛错，降级事实以结果尾注点名原因；远程重建那条入口没有会话，仍按「不带字段」处理。
+
 ## 0.1.21
 
 宿主基线切到 `dsh 0.2.3-alpha.2`（Node `^24.22.3 || >=26.13.1`），shared 经 catalog 抬到 `^0.2.13`。root 判据改用会话的活动工作目录（`workingDirectory` 活值优先、服务缺席或无值回落 `header.cwd`），`cd` 之后相对 root 仍按当前目录解析。设置卡随 shared v3 视觉层更新，并新增 `ZgPanelSection` 会话面板段与 roots/server 就绪文案；客户端槽位/清理与路由用例同步。

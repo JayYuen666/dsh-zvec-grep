@@ -102,7 +102,7 @@ interface Manifest {
   readonly description?: string;
   readonly keywords?: readonly string[];
   readonly license?: string;
-  /** npm 允许字符串或 `{name, url, email}` 对象：八仓现用对象形态，name 与 url 分开写。 */
+  /** npm 允许字符串或 `{name, url, email}` 对象：各仓现用对象形态，name 与 url 分开写。 */
   readonly author?: string | { readonly name?: string; readonly url?: string };
   readonly homepage?: string;
   readonly repository?: string | { readonly url?: string };
@@ -413,8 +413,12 @@ describe("发布形态", () => {
     // 忘了写进 `files` 就静默不随包分发——npm 页面看不出任何异常，只有真去找那份文件的人
     // 才发现它不在。
     const { shipped } = await readSurface();
+    // SECURITY.md 是仓库治理文件（GitHub 从仓库根读取），刻意不随包发布——npm 也不自动
+    // 附带它，进 tarball 只会多一份冗余；哪天要随包发，写进 files 即可回到这条判据。
     const rootEntries = await readdir(pkgDir);
-    const docs = rootEntries.filter((name) => name.endsWith(".md")).toSorted();
+    const docs = rootEntries
+      .filter((name) => name.endsWith(".md") && name !== "SECURITY.md")
+      .toSorted();
     expect(docs.length, "包根至少该有一份 .md").toBeGreaterThan(0);
     for (const doc of docs) {
       expect(shipped.has(doc), `${doc} 不在发布面：写进 files，或确认它本就不该随包发`).toBe(true);
@@ -491,9 +495,10 @@ describe("宿主依赖的版本形状（升级防线）", () => {
     // profile 副本挂载出来的 ToolRuntime，得到 undefined，于是 `.prepare(...)` 在**每一次**原生
     // 工具调用上抛 "Cannot read properties of undefined (reading 'prepare')"，整个 profile 的
     // 工具一起失效。构建、类型检查与本包测试在此之前全部照绿，判据只能落在 manifest 面上。
-    // 本包的运行期依赖只有一枚宿主包：产物 host.js 值导入 @deepseek-ai/schemastery（宿主 fork，
-    // `.volatile()` 解析只有它有），client.js 与产物里的 dsh-* 全是类型上、编译期已擦除。它落
-    // peer 就够了——裸说明符由宿主那一份解析，peer 与 dev 都不进 profile。
+    // 本包的运行期依赖里有若干枚宿主包：产物 host.js 值导入 @deepseek-ai/schemastery（宿主 fork，
+    // `.volatile()` 解析只有它有）、dsh-scope、dsh-error、dsh-atomic-write 与 dsh-typert-protocol，
+    // 另经 shared 的文本模块（`internal/tool/text`）值导入 dsh-output-retention；client.js 与其余 dsh-* 全是类型面、编译期
+    // 已擦除。它们落 peer 就够了——裸说明符由宿主那一份解析，peer 与 dev 都不进 profile。
     const { manifest } = await readSurface();
     const leaked = Object.keys(manifest.dependencies ?? {}).filter((name) =>
       name.startsWith("@deepseek-ai/"),

@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="720" viewBox="0 0 1180 720" role="img" aria-labelledby="dsh-flow-title" aria-describedby="dsh-flow-desc" xml:lang="zh-CN" font-family="Inter, 'Segoe UI', Arial, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', 'WenQuanYi Micro Hei', sans-serif">
+  <title id="dsh-flow-title">DSH 插件 · 检索流程 — 从查询到排序命中的六站</title>
+  <desc id="dsh-flow-desc">穷举改道永远带前置标注；语义排序不说谎。
+    1. 查询与 root：查询路由 ≤32 条 · limit ≤50 · preview 分级 · root 解析或会话 cwd。2. Search-first 门：命令位 grep/rg 先拦；读索引的检索成功才发放配额。
+    3. 索引 embedding：建索引时记录模型；切默认值必须 rebuild=true。4. 守护进程检索：索引通道走 MCP 或 CLI；穷举与文件清单恒走 CLI。
+    5. 排序结果：BM25 + 向量 + RRF + 尾部 hit summary；穷举改道带前置标注。6. 可选 Rebuild：设置卡 → zvecGrepRebuild，或 zg_index background=true 作业。
+    本地优先：插件只写 daemon token（0600，停止后删除）；凭据只存环境变量名，绝不进 argv。</desc>
+  <defs>
+    <linearGradient id="dsh-flow-bg" x2="100%" y2="100%"><stop offset="0" stop-color="#0a1414"/><stop offset="1" stop-color="#080f10"/></linearGradient>
+    <linearGradient id="dsh-flow-rule"><stop offset="0" stop-color="#2dd4bf"/><stop offset=".5" stop-color="#60a5fa"/><stop offset="1" stop-color="#2dd4bf"/></linearGradient>
+    <linearGradient id="dsh-flow-pill"><stop offset="0" stop-color="#2dd4bf" stop-opacity=".16"/><stop offset="1" stop-color="#60a5fa" stop-opacity=".10"/></linearGradient>
+    <linearGradient id="dsh-flow-icon-fill" x2="100%" y2="100%"><stop offset="0" stop-color="#2dd4bf" stop-opacity=".20"/><stop offset="1" stop-color="#149488" stop-opacity=".24"/></linearGradient>
+    <radialGradient id="dsh-flow-glow-teal" gradientUnits="userSpaceOnUse" cx="1014.8" cy="0" r="330"><stop offset="0" stop-color="#2dd4bf" stop-opacity=".22"/><stop offset="1" stop-color="#2dd4bf" stop-opacity="0"/></radialGradient>
+    <radialGradient id="dsh-flow-glow-blue" gradientUnits="userSpaceOnUse" cx="0" cy="720" r="300"><stop offset="0" stop-color="#60a5fa" stop-opacity=".14"/><stop offset="1" stop-color="#60a5fa" stop-opacity="0"/></radialGradient>
+    <pattern id="dsh-flow-grid" width="34" height="34" patternUnits="userSpaceOnUse"><path d="M0 0H34V1H1V34H0Z" fill="#fff" fill-opacity=".05"/></pattern>
+    <style type="text/css">
+      .dsh-flow-card{fill:#fff;fill-opacity:.045;stroke:#fff;stroke-opacity:.10} .dsh-flow-gate{fill-opacity:.03;stroke:#2dd4bf;stroke-opacity:.45;stroke-width:1.1}
+      .dsh-flow-icon-box{fill:url(#dsh-flow-icon-fill);stroke:#2dd4bf;stroke-opacity:.28} .dsh-flow-icon{fill:none;stroke:#2dd4bf;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+      .dsh-flow-node{fill:#0b0d12;stroke:#2dd4bf;stroke-width:1.8} .dsh-flow-number{fill:#2dd4bf;font-size:13px;font-weight:700;text-anchor:middle}
+      .dsh-flow-heading{fill:#f2f5fb;font-size:18px;font-weight:700} .dsh-flow-copy{fill:#d6deec;fill-opacity:.82;font-size:16px}
+    </style>
+  </defs>
+  <rect width="1180" height="720" fill="url(#dsh-flow-bg)"/><rect width="1180" height="720" fill="url(#dsh-flow-glow-teal)"/><rect width="1180" height="720" fill="url(#dsh-flow-glow-blue)"/><rect width="1180" height="720" fill="url(#dsh-flow-grid)"/>
+  <rect width="1180" height="3" fill="url(#dsh-flow-rule)" fill-opacity=".495"/>
+  <text x="56" y="49" font-size="14" font-weight="700" fill="#2dd4bf">DSH 插件 · 检索流程</text>
+  <text x="56" y="88" font-size="34" font-weight="700" fill="#f2f5fb">从查询到排序命中的六站</text><text x="56" y="120" font-size="16" fill="#94a0b6" fill-opacity=".85">穷举改道永远带前置标注；语义排序不说谎。</text>
+  <rect x="900" y="57" width="160" height="34" rx="17" fill="url(#dsh-flow-pill)" stroke="#2dd4bf" stroke-opacity=".4"/><circle cx="917" cy="74" r="3.5" fill="#2dd4bf"/><text x="930" y="79" font-size="14" font-weight="700" fill="#2dd4bf">search-first 门</text>
+  <rect x="1072" y="48" width="52" height="52" rx="12" class="dsh-flow-icon-box"/><g class="dsh-flow-icon" transform="translate(1086 62)"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.3-4.3"/></g>
+  <path d="M56 140H1124 M406 173v30 M406 251v30 M406 329v30 M406 407v30 M406 485v30 M406 563v30" fill="none" stroke="#fff" stroke-opacity=".10"/>
+  <path d="M87 188h25 M87 266h25 M87 344h25 M87 422h25 M87 500h25 M87 578h25" fill="none" stroke="#94a0b6" stroke-opacity=".55" stroke-width="1.4"/>
+  <g fill="none" stroke="#2dd4bf" stroke-opacity=".70" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M74 203v47m-4-4 4 4 4-4 M74 281v47m-4-4 4 4 4-4 M74 359v47m-4-4 4 4 4-4 M74 437v47m-4-4 4 4 4-4"/>
+    <path d="M74 515v43" stroke-dasharray="5 5"/><path d="M74 558v4 M70 558l4 4 4-4"/>
+  </g>
+  <g transform="translate(0 156)">
+    <rect class="dsh-flow-card" x="112" width="1012" height="64" rx="8"/><circle class="dsh-flow-node" cx="74" cy="32" r="12"/><text class="dsh-flow-number" x="74" y="37">1</text>
+    <rect class="dsh-flow-icon-box" x="130" y="14" width="36" height="36" rx="8"/><g class="dsh-flow-icon" transform="translate(136 20)"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></g>
+    <text class="dsh-flow-heading" x="184" y="38">查询与 root</text><text class="dsh-flow-copy" x="430" y="37">查询路由 ≤32 条 · limit ≤50 · preview 分级 · root 解析或会话 cwd</text></g>
+  <g transform="translate(0 234)">
+    <rect class="dsh-flow-card dsh-flow-gate" x="112" width="1012" height="64" rx="8"/><circle class="dsh-flow-node" cx="74" cy="32" r="12"/><text class="dsh-flow-number" x="74" y="37">2</text>
+    <rect class="dsh-flow-icon-box" x="130" y="14" width="36" height="36" rx="8"/><g class="dsh-flow-icon" transform="translate(136 20)"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z M12 8v4 M12 16h.01"/></g>
+    <text class="dsh-flow-heading" x="184" y="38">Search-first 门</text><text class="dsh-flow-copy" x="430" y="37">命令位 grep/rg 先拦；读索引的检索成功才发放配额</text></g>
+  <g transform="translate(0 312)">
+    <rect class="dsh-flow-card" x="112" width="1012" height="64" rx="8"/><circle class="dsh-flow-node" cx="74" cy="32" r="12"/><text class="dsh-flow-number" x="74" y="37">3</text>
+    <rect class="dsh-flow-icon-box" x="130" y="14" width="36" height="36" rx="8"/><g class="dsh-flow-icon" transform="translate(136 20)"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z M22 17.65l-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65 M22 12.65l-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></g>
+    <text class="dsh-flow-heading" x="184" y="38">索引 embedding</text><text class="dsh-flow-copy" x="430" y="37">建索引时记录模型；切默认值必须 rebuild=true</text></g>
+  <g transform="translate(0 390)">
+    <rect class="dsh-flow-card" x="112" width="1012" height="64" rx="8"/><circle class="dsh-flow-node" cx="74" cy="32" r="12"/><text class="dsh-flow-number" x="74" y="37">4</text>
+    <rect class="dsh-flow-icon-box" x="130" y="14" width="36" height="36" rx="8"/><g class="dsh-flow-icon" transform="translate(136 20)"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><path d="M6 6h.01 M6 18h.01"/></g>
+    <text class="dsh-flow-heading" x="184" y="38">守护进程检索</text><text class="dsh-flow-copy" x="430" y="37">索引通道走 MCP 或 CLI；穷举与文件清单恒走 CLI</text></g>
+  <g transform="translate(0 468)">
+    <rect class="dsh-flow-card" x="112" width="1012" height="64" rx="8"/><circle class="dsh-flow-node" cx="74" cy="32" r="12"/><text class="dsh-flow-number" x="74" y="37">5</text>
+    <rect class="dsh-flow-icon-box" x="130" y="14" width="36" height="36" rx="8"/><g class="dsh-flow-icon" transform="translate(136 20)"><path d="M8 6h13 M8 12h13 M8 18h13 M3 6h.01 M3 12h.01 M3 18h.01"/></g>
+    <text class="dsh-flow-heading" x="184" y="38">排序结果</text><text class="dsh-flow-copy" x="430" y="37">BM25 + 向量 + RRF + 尾部 hit summary；穷举改道带前置标注</text></g>
+  <g transform="translate(0 546)">
+    <rect class="dsh-flow-card" x="112" width="1012" height="64" rx="8"/><circle class="dsh-flow-node" cx="74" cy="32" r="12"/><text class="dsh-flow-number" x="74" y="37">6</text>
+    <rect class="dsh-flow-icon-box" x="130" y="14" width="36" height="36" rx="8"/><g class="dsh-flow-icon" transform="translate(136 20)"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8 M21 3v5h-5 M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16 M8 16H3v5"/></g>
+    <text class="dsh-flow-heading" x="184" y="38">可选 Rebuild</text><text class="dsh-flow-copy" x="430" y="37">设置卡 → zvecGrepRebuild，或 zg_index background=true 作业</text></g>
+  <rect x="56" y="638" width="1068" height="54" rx="8" fill="#fff" fill-opacity=".03" stroke="#fff" stroke-opacity=".09"/><rect x="72" y="651" width="3" height="28" rx="1.5" fill="#2dd4bf"/>
+  <text x="88" y="670" font-size="15" fill="#d6deec" fill-opacity=".82">本地优先：插件只写 daemon token（0600，停止后删除）；凭据只存环境变量名，绝不进 argv。</text>
+</svg>

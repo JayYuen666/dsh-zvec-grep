@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" id="dsh-zg-boundary" width="1180" height="800" viewBox="0 0 1180 800" preserveAspectRatio="xMidYMid meet" role="img" aria-labelledby="dsh-zgb-title" aria-describedby="dsh-zgb-desc" xml:lang="zh-CN" direction="ltr" font-family="Inter,system-ui,'Segoe UI','PingFang SC','Microsoft YaHei','Noto Sans CJK SC','Noto Sans SC',sans-serif" font-size="13" fill="#d6deec">
+  <title id="dsh-zgb-title">DSH 插件 · 部署边界：十一项在卡外，三道外部前提</title>
+  <desc id="dsh-zgb-desc">zvec-grep 的十一项部署值分为时间与缓冲、进程与端点、远程与审批三组，只能写在 cordis.patch.yml 的 config: 里，重启生效。zg CLI 至少为 0.3.0；后台刷新和常驻模型池要求 daemon 运行；插件自启 daemon 时，以 0600 权限保存随机 token。</desc>
+  <defs>
+    <linearGradient id="dsh-zgb-bg" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#0a1414"/><stop offset="100%" stop-color="#080f10"/></linearGradient>
+    <linearGradient id="dsh-zgb-accent" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#2dd4bf"/><stop offset="100%" stop-color="#60a5fa"/></linearGradient>
+    <linearGradient id="dsh-zgb-stripe" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#2dd4bf" stop-opacity="0.55"/><stop offset="50%" stop-color="#60a5fa" stop-opacity="0.55"/><stop offset="100%" stop-color="#2dd4bf" stop-opacity="0.55"/></linearGradient>
+    <linearGradient id="dsh-zgb-chip" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#2dd4bf" stop-opacity="0.16"/><stop offset="100%" stop-color="#60a5fa" stop-opacity="0.10"/></linearGradient>
+    <linearGradient id="dsh-zgb-tile" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#2dd4bf" stop-opacity="0.20"/><stop offset="100%" stop-color="#149488" stop-opacity="0.24"/></linearGradient>
+    <radialGradient id="dsh-zgb-glow-a" gradientUnits="userSpaceOnUse" cx="1014.8" cy="0" r="330"><stop offset="0%" stop-color="#2dd4bf" stop-opacity="0.22"/><stop offset="100%" stop-color="#2dd4bf" stop-opacity="0"/></radialGradient>
+    <radialGradient id="dsh-zgb-glow-b" gradientUnits="userSpaceOnUse" cx="0" cy="800" r="300"><stop offset="0%" stop-color="#60a5fa" stop-opacity="0.14"/><stop offset="100%" stop-color="#60a5fa" stop-opacity="0"/></radialGradient>
+    <pattern id="dsh-zgb-grid" width="34" height="34" patternUnits="userSpaceOnUse"><path d="M34 0.5H0.5V34" fill="none" stroke="#fff" stroke-opacity="0.05"/></pattern>
+  </defs>
+  <g aria-hidden="true">
+    <rect width="1180" height="800" fill="url(#dsh-zgb-bg)"/><rect width="1180" height="800" fill="url(#dsh-zgb-glow-a)"/><rect width="1180" height="800" fill="url(#dsh-zgb-glow-b)"/>
+    <rect width="1180" height="800" fill="url(#dsh-zgb-grid)"/><rect width="1180" height="3" fill="url(#dsh-zgb-stripe)" opacity="0.9"/>
+  </g>
+  <text x="48" y="46" font-size="14" font-weight="700" fill="url(#dsh-zgb-accent)">DSH 插件 · 部署边界</text>
+  <text x="48" y="85" font-size="32" font-weight="700" fill="#f2f5fb">十一项在卡外，三道外部前提</text><text x="48" y="114" font-size="15" fill="#94a0b6">改值入口只有本插件行的 config:；重启生效。</text>
+  <g aria-hidden="true">
+    <rect x="890" y="55" width="178" height="32" rx="16" fill="url(#dsh-zgb-chip)" stroke="#2dd4bf" stroke-opacity="0.4"/><circle cx="909" cy="71" r="3.5" fill="#2dd4bf"/>
+    <rect x="1084" y="47" width="48" height="48" rx="16" fill="url(#dsh-zgb-tile)" stroke="#2dd4bf" stroke-opacity="0.28"/><path transform="translate(1096 59)" d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" fill="none" stroke="#2dd4bf" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="989" y="76" text-anchor="middle" font-size="14" font-weight="700" fill="#2dd4bf">11 off-card · restart</text>
+
+  <g transform="translate(48 144)">
+    <g aria-hidden="true" fill="#fff" fill-opacity="0.05" stroke="#fff" stroke-opacity="0.10"><rect width="534" height="328" rx="8"/><path d="M18 52.5H516 M18 96.5H516 M18 140.5H516 M18 184.5H516 M18 228.5H516 M18 272.5H516" fill="none"/></g>
+    <g aria-hidden="true" stroke="#2dd4bf"><rect x="18" y="13" width="28" height="28" rx="8" fill="url(#dsh-zgb-tile)" stroke-opacity="0.28"/><g transform="translate(23 18) scale(0.75)" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></g><rect x="460" y="15" width="56" height="24" rx="12" fill="url(#dsh-zgb-chip)" stroke-opacity="0.4"/></g>
+    <text x="58" y="33" font-size="16" font-weight="700" fill="#f2f5fb">时间与缓冲</text><text x="488" y="32" text-anchor="middle" font-weight="700" fill="#2dd4bf">5 项</text>
+    <text x="18" y="70" font-family="Consolas,Menlo,monospace" font-size="14" font-weight="700" fill="#f2f5fb">searchTimeoutMs</text><text x="516" y="70" text-anchor="end" font-weight="700" fill="#2dd4bf">5 分钟</text><text x="18" y="88">前台检索，覆盖 --refresh wait</text>
+    <text x="18" y="114" font-family="Consolas,Menlo,monospace" font-size="14" font-weight="700" fill="#f2f5fb">statusTimeoutMs</text><text x="516" y="114" text-anchor="end" font-weight="700" fill="#2dd4bf">60 秒</text><text x="18" y="132">前台 zg_status</text>
+    <text x="18" y="158" font-family="Consolas,Menlo,monospace" font-size="14" font-weight="700" fill="#f2f5fb">indexTimeoutMs</text><text x="516" y="158" text-anchor="end" font-weight="700" fill="#2dd4bf">10 分钟</text><text x="18" y="176">前台建索引 + 后台重建 kill 定时器</text>
+    <text x="18" y="202" font-family="Consolas,Menlo,monospace" font-size="14" font-weight="700" fill="#f2f5fb">rebuildWaitMs</text><text x="516" y="202" text-anchor="end" font-weight="700" fill="#2dd4bf">2 分钟</text><text x="18" y="220">等待同根重建落定的上限</text>
+    <text x="18" y="246" font-family="Consolas,Menlo,monospace" font-size="14" font-weight="700" fill="#f2f5fb">stdoutMaxBytes</text><text x="516" y="246" text-anchor="end" font-family="Consolas,Menlo,monospace" font-weight="700" fill="#2dd4bf">400k</text><text x="18" y="264">执行器缓冲上限；超限截尾可落 spill</text>
+    <g fill="#94a0b6"><text x="18" y="294">前台超时覆盖同步刷新；</text><text x="18" y="312">indexTimeout 与宿主 10 分钟上限对齐。</text></g>
+  </g>
+  <g transform="translate(598 144)">
+    <g aria-hidden="true" fill="#fff" fill-opacity="0.05" stroke="#fff" stroke-opacity="0.10"><rect width="534" height="328" rx="8"/><path d="M18 52.5H516 M18 96.5H516 M18 140.5H516 M18 184.5H516 M18 228.5H516" fill="none"/></g>
+    <g aria-hidden="true" stroke="#2dd4bf"><rect x="18" y="13" width="28" height="28" rx="8" fill="url(#dsh-zgb-tile)" stroke-opacity="0.28"/><g transform="translate(23 18) scale(0.75)" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="16" r="5"/><path d="M11.5 12.5L19 5l3 3-2 2-1.5-1.5-2 2L15 9"/></g><rect x="460" y="15" width="56" height="24" rx="12" fill="url(#dsh-zgb-chip)" stroke-opacity="0.4"/></g>
+    <text x="58" y="33" font-size="16" font-weight="700" fill="#f2f5fb">远程与审批</text><text x="488" y="32" text-anchor="middle" font-weight="700" fill="#2dd4bf">4 项</text>
+    <text x="18" y="70" font-family="Consolas,Menlo,monospace" font-size="14" font-weight="700" fill="#f2f5fb">allowRemoteEmbedding</text><text x="516" y="70" text-anchor="end" font-family="Consolas,Menlo,monospace" font-weight="700" fill="#2dd4bf">false</text><text x="18" y="88">默认关；只允许包内三枚 qwen</text>
+    <text x="18" y="114" font-family="Consolas,Menlo,monospace" font-size="14" font-weight="700" fill="#f2f5fb">remoteEmbeddingEndpoint</text><text x="516" y="114" text-anchor="end" font-weight="700" fill="#2dd4bf">空</text><text x="18" y="132">非空时经 ZVEC_GREP_ENDPOINT 交给 zg</text>
+    <text x="18" y="158" font-family="Consolas,Menlo,monospace" font-size="14" font-weight="700" fill="#f2f5fb">remoteEmbeddingApiKeyFrom</text><text x="516" y="158" text-anchor="end" font-weight="700" fill="#2dd4bf">空</text><text x="18" y="176">存环境变量名，不存密钥本身</text>
+    <text x="18" y="202" font-family="Consolas,Menlo,monospace" font-size="14" font-weight="700" fill="#f2f5fb">requireApprovalForExplicitRoot</text><text x="516" y="202" text-anchor="end" font-family="Consolas,Menlo,monospace" font-weight="700" fill="#2dd4bf">false</text><text x="18" y="220">显式 root 的一次官方确认；只加放行</text>
+    <g aria-hidden="true" fill="#2dd4bf"><circle cx="21" cy="263" r="3"/><circle cx="21" cy="293" r="3"/></g><g fill="#94a0b6"><text x="33" y="268">凭据只在子进程环境里转发；argv 不出现端点与密钥。</text><text x="33" y="298">审批不扩大 root 判据；never 预设 / 子代理按拒绝处理。</text></g>
+  </g>
+  <g transform="translate(48 488)">
+    <g aria-hidden="true" fill="#fff" fill-opacity="0.05" stroke="#fff" stroke-opacity="0.10"><rect width="1084" height="80" rx="8"/><path d="M212.5 16V64 M649.5 16V64" fill="none"/></g>
+    <g aria-hidden="true" stroke="#2dd4bf"><rect x="18" y="26" width="28" height="28" rx="8" fill="url(#dsh-zgb-tile)" stroke-opacity="0.28"/><path transform="translate(23 31) scale(0.75)" d="M4 17l6-6-6-6 M12 19h8" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><rect x="150" y="28" width="48" height="24" rx="12" fill="url(#dsh-zgb-chip)" stroke-opacity="0.4"/></g>
+    <text x="58" y="46" font-size="16" font-weight="700" fill="#f2f5fb">进程与端点</text><text x="174" y="45" text-anchor="middle" font-weight="700" fill="#2dd4bf">2 项</text>
+    <text x="232" y="34" font-family="Consolas,Menlo,monospace" font-size="14" font-weight="700" fill="#f2f5fb">clientMode</text><text x="631" y="34" text-anchor="end" font-family="Consolas,Menlo,monospace" font-weight="700" fill="#2dd4bf">auto · auto | direct | server</text><text x="232" y="56">CLI 的 --mode；auto 缺省，server 不兜底</text>
+    <text x="668" y="34" font-family="Consolas,Menlo,monospace" font-size="14" font-weight="700" fill="#f2f5fb">daemonUrl</text><text x="1066" y="34" text-anchor="end" font-family="Consolas,Menlo,monospace" font-weight="700" fill="#2dd4bf">127.0.0.1:7999/mcp</text><text x="668" y="56">MCP 端点；自启 daemon 也用它监听</text>
+  </g>
+  <g transform="translate(48 584)">
+    <g aria-hidden="true" fill="#fff" fill-opacity="0.05" stroke="#fff" stroke-opacity="0.10"><rect width="1084" height="112" rx="8"/><path d="M18 38.5H1066 M361.5 50V98 M722.5 50V98" fill="none"/></g>
+    <text x="18" y="28" font-size="16" font-weight="700" fill="#f2f5fb">外部前提</text><g aria-hidden="true" fill="#2dd4bf"><circle cx="21" cy="56" r="3"/><circle cx="382" cy="56" r="3"/><circle cx="743" cy="56" r="3"/></g>
+    <text x="33" y="61"><tspan font-family="Consolas,Menlo,monospace">zg</tspan> ≥ 0.3.0；低于地板在构造命令前拒绝</text><text x="33" y="79" fill="#94a0b6">装法：<tspan font-family="Consolas,Menlo,monospace">npm i -g @zvec/zvec-grep</tspan></text>
+    <text x="394" y="61">后台刷新 / 常驻模型池要 daemon 在跑</text><g fill="#94a0b6"><text x="394" y="79">用户自己起的 daemon 只探测，</text><text x="394" y="97">插件不会停掉它。</text></g>
+    <text x="755" y="61">自启 daemon 随机 token，0600 存</text><text x="755" y="79" font-family="Consolas,Menlo,monospace" fill="#94a0b6">dsh-zvec-grep.token</text>
+  </g>
+  <rect x="48" y="712" width="1084" height="36" rx="8" fill="#fff" fill-opacity="0.05" stroke="#fff" stroke-opacity="0.10" aria-hidden="true"/><text x="66" y="735">优先级：卡片运行时值 &gt; 行 config: &gt; schema 默认；仅部署值没有卡片层，行 config: &gt; schema 默认。</text>
+  <text x="590" y="775" text-anchor="middle" fill="#94a0b6">十一项都不上卡；改完重启，远程 embedding 默认关，root 审批只加一道确认。</text>
+</svg>

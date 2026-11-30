@@ -22,7 +22,7 @@ import type { ReactNode } from "react";
 import { z } from "zod";
 import type { Context } from "@deepseek-ai/cordis";
 import type { BuiltInLocaleId } from "@deepseek-ai/dsh-client-locale/client";
-import type { LocaleDictOf } from "@deepseek-ai/dsh-client-ui-slots";
+import type { LocaleDictOf } from "@deepseek-ai/dsh-client-ui-slots/client";
 import type { SlotRegistry } from "@deepseek-ai/dsh-client-ui-renderer/client";
 import { LOCAL_EMBEDDINGS, REMOTE_EMBEDDING_CATALOG } from "../lib/embedding-catalog.ts";
 import type { LocalEmbeddingBackend } from "../lib/embedding-catalog.ts";
@@ -44,6 +44,7 @@ import {
   KpiTile,
   LogPanel,
   NumberField,
+  ProgressBar,
   SaveBar,
   Section,
   SelectField,
@@ -51,10 +52,10 @@ import {
   TextField,
   ToggleField,
   diffTouched,
-  ensureCardUiCss,
   errorText,
+  numberBoundsOf,
   splitHint,
-  useInvalidFields,
+  useCardDraft,
 } from "@jayyuen66/dsh-plugin-shared/client";
 import type { SelectOption } from "@jayyuen66/dsh-plugin-shared/client";
 import {
@@ -273,8 +274,7 @@ function buildModelSection(deps: CardDeps): ReactNode {
     hint: t("limitInvalid", { min: LIMIT_MIN, max: LIMIT_MAX }),
     field: "defaultLimit",
     value: numberDisplay(fields.limitDisplay, LIMIT_SCHEMA),
-    min: LIMIT_SCHEMA.minValue ?? LIMIT_MIN,
-    max: LIMIT_SCHEMA.maxValue ?? LIMIT_MAX,
+    ...numberBoundsOf(LIMIT_SCHEMA, { min: LIMIT_MIN, max: LIMIT_MAX }),
     step: 1,
     unit: t("unitResults"),
     invalidHint: t("outOfRange"),
@@ -371,7 +371,7 @@ function buildRebuildStatusRow(deps: CardDeps): ReactNode | null {
   } else {
     displayText = rebuild.output;
   }
-  return createElement(
+  const panel = createElement(
     LogPanel,
     {
       label: t("rebuildStatusTitle"),
@@ -382,6 +382,16 @@ function buildRebuildStatusRow(deps: CardDeps): ReactNode | null {
       copiedLabel: t("copied"),
     },
     displayText,
+  );
+  // 重建是轮询等待的后台作业：运行期给一枚不定态进度条，让「还在跑」不只是一行可滚动的日志。
+  if (rebuild.phase !== "running") {
+    return panel;
+  }
+  return createElement(
+    "div",
+    null,
+    panel,
+    createElement(ProgressBar, { label: t("rebuildRunning") }),
   );
 }
 
@@ -426,8 +436,7 @@ function buildIndexSection(deps: CardDeps): ReactNode {
     ...splitHint(t("budgetHint", { default: DEFAULT_GREP_BUDGET })),
     field: "grepBudgetPerSearch",
     value: numberDisplay(fields.grepBudget, BUDGET_SCHEMA),
-    min: BUDGET_SCHEMA.minValue ?? LIMIT_MIN,
-    max: BUDGET_SCHEMA.maxValue ?? BUDGET_MAX,
+    ...numberBoundsOf(BUDGET_SCHEMA, { min: LIMIT_MIN, max: BUDGET_MAX }),
     step: 1,
     unit: t("unitTimes"),
     invalidHint: t("outOfRange"),
@@ -445,8 +454,7 @@ function buildIndexSection(deps: CardDeps): ReactNode {
     ...splitHint(t("windowHint", { default: DEFAULT_UNLOCK_WINDOW_MIN })),
     field: "unlockWindowMin",
     value: numberDisplay(fields.unlockWindow, WINDOW_SCHEMA),
-    min: WINDOW_SCHEMA.minValue ?? LIMIT_MIN,
-    max: WINDOW_SCHEMA.maxValue ?? WINDOW_MAX,
+    ...numberBoundsOf(WINDOW_SCHEMA, { min: LIMIT_MIN, max: WINDOW_MAX }),
     step: 1,
     unit: t("unitMinutes"),
     invalidHint: t("outOfRange"),
@@ -704,16 +712,20 @@ function ZgCard(props: CardSlotProps): ReactNode {
   const snap = props.useCard((state) => state);
   // 快照契约 {status, writable, value:{...}}：配置值在 snap.value 内。
   // 旧实现 `value = snap` 取整个快照顶层，配置永远读不到（恒显示默认值）
-  // ——对齐 ctx-observe/memory-tdai 的 snap.value 解构。
+  // ——对齐同类卡片的 snap.value 解构。
   const { status, writable: isSnapWritable } = snap;
   const writable = status === "ready" && isSnapWritable;
   const value = snapshotValue(snap);
 
   // 保存条状态：touched = 用户动过的字段（defaultLimit: undefined = 清空 → unset）
-  const [touched, setTouched] = useState<Record<string, unknown>>({});
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const rebuildView = useRebuild(t, props.rebuildRemote);
+  const { touched, setTouched, setField, discard, invalid, dirtyKeys } = useCardDraft(value, {
+    onDiscard: () => {
+      setSaveError(null);
+    },
+  });
 
   // 七个字段一律走草稿层（lib/card-logic.draftFields）：任何字段绑回已提交快照，
   // 该字段的受控输入就会吞键击（select 弹回旧值、input 改不动），而旁边的字段却
@@ -721,16 +733,12 @@ function ZgCard(props: CardSlotProps): ReactNode {
   const fields = draftFields(touched, value);
   // 越界字段集 / 重置信号：越界草稿压根不进 touched（`NumberField` 对它不调 `onChange`），
   // 不单独记就与「草稿为空」在保存条上同形 —— 用户点保存，别的字段写出去、这一格静默丢掉。
-  // 越界集与重置信号由 shared 的 `useInvalidFields()` 提供（与其他带数字字段的卡共用同一套判定）。
-  const invalid = useInvalidFields();
+  // 越界集与重置信号由 shared 的 `useCardDraft()` 提供（与其他带数字字段的卡共用同一套判定）。
   const { blocked, fields: invalidFields, resetToken, reportInvalid } = invalid;
   // 计数按字段去重：一个字段可以先写进合法草稿（进 touched）再改成越界草稿，两处都记
   // 会把「已修改 N 项」多算一格。shared 的 `InvalidFields.fields` 就是给这一步用的。
-  const dirtyCount = new Set([...diffTouched(touched, value), ...invalidFields]).size;
+  const dirtyCount = new Set([...dirtyKeys, ...invalidFields]).size;
   const dirty = dirtyCount > 0 || blocked;
-  const setField = (field: string, draft: unknown): void => {
-    setTouched((prev) => ({ ...prev, [field]: draft }));
-  };
 
   const save = async (): Promise<void> => {
     const keys = diffTouched(touched, value);
@@ -771,11 +779,6 @@ function ZgCard(props: CardSlotProps): ReactNode {
     );
     setBusy(false);
     setTouched(next);
-    invalid.clear();
-  };
-  const discard = (): void => {
-    setTouched({});
-    setSaveError(null);
     invalid.clear();
   };
 
@@ -824,7 +827,7 @@ const SESSION_PANEL_SECTION = "conversation.session.panel.section";
  * 本包不声明该 UI 包作依赖（它只在宿主里提供槽位，不进本包发布面），这里按
  * `lib/types/client/slots.d.ts` 的 list 契约就地补一条声明。
  */
-declare module "@deepseek-ai/dsh-client-ui-slots" {
+declare module "@deepseek-ai/dsh-client-ui-slots/client" {
   interface SlotMap {
     "conversation.session.panel.section": {
       kind: "list";
@@ -949,7 +952,7 @@ export interface ClientCtx {
    * `dsh-client-locale/lib/types/client/index.d.ts`）在**类型化**那两条重载上的投影：
    * - `register`：`register<N extends Extract<keyof LocaleNamespaceMap, string>>(ns: N,
    *   dicts: Record<BuiltInLocaleId, LocaleDictOf<N>>): () => void`（:199，`class
-   *   LocaleRuntime` 自 :97 起）。取在
+   *   LocaleRuntime` 起）。取在
    *   `typeof NS` 上：字典参数就是上面那个 `LocaleCatalog`，两语必须一次交齐、每语键集
    *   必须等于本包 `UiMessages`，都由官方表达式给出。返回的是**一个** disposer——官方实现
    *   对对象形式的入参 `Object.entries(dicts)` 逐语登记、并回一条撤掉本次全部语言的回收
@@ -958,13 +961,13 @@ export interface ClientCtx {
    *   Object.entries(localeOrDicts)`，然后 `return () => { … for (const [locale, entries]
    *   of pairs) … }`），与逐语两次注册 + 两个 disposer 的旧写法等价。
    *   ⚠ 不走官方那条**未类型化**的三参重载（`register(ns, locale, dict: LocaleDict)`，
-   *   :209；`LocaleDict = Record<string, string>`，:29）：`UiMessages` 按本包 lint 的
+   *   同文件；`LocaleDict = Record<string, string>`，同文件）：`UiMessages` 按本包 lint 的
    *   `consistent-type-definitions` 必须是 `interface`，而 interface 没有隐式索引签名，
    *   交不进那条扁平字典（实测 TS2345：`Argument of type 'UiMessages' is not assignable to
    *   parameter of type 'LocaleDict'. Index signature for type 'string' is missing in type
    *   'UiMessages'`）。走有限键映射那条既满足官方契约，又让「少一门语言」「多一个键」
    *   都在编译期红。
-   * - `bind`：官方**类型化**那条（`bind<N …>(ns: N): TranslateNS<N>`，:219），取在
+   * - `bind`：官方**类型化**那条（`bind<N …>(ns: N): TranslateNS<N>`），取在
    *   `typeof NS` 上就是 `TranslateNS<'zvec-grep'>`（见 ui-messages.ts 的 `Translate`）。
    *   本包命名空间已 merge 进 `LocaleNamespaceMap`，所以这条重载可用；顺带白拿一根漂移
    *   针——`NS` 与那条 merge 的表键分叉时，两条重载都对不上（类型化的约束不满足；
@@ -979,7 +982,6 @@ export interface ClientCtx {
 const inject = ["slots", "configForms", "locale"];
 
 function apply(ctx: ClientCtx): void {
-  ctx.effect(() => ensureCardUiCss(), "zvec-grep-card: shared styles");
   // 本条目的共享表单：条目 id == cordis.patch.yml 里的裸 id `zvec-grep`（0.1.7 起
   // settings 命名空间即条目 id，不再有独立的 register 命名空间），与 host 半隐式注册的
   // 命名空间同源，故直接复用 NS。表单生命周期归 provider（消费者这边没有 dispose）。

@@ -1,0 +1,311 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="1180" height="720" viewBox="0 0 1180 720"
+     class="dsh-radar" role="img"
+     aria-labelledby="dsh-radar-title"
+     aria-describedby="dsh-radar-desc">
+  <title id="dsh-radar-title">DSH PLUGIN · SEMANTIC RADAR — Three tools sweep your workspace semantically</title>
+  <desc id="dsh-radar-desc">BM25 + vector + RRF fusion behind a search-first quota; the zg CLI and index stay local.</desc>
+
+  <defs>
+    <linearGradient id="dsh-radar-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0" stop-color="#0a1414"/>
+      <stop offset="1" stop-color="#080f10"/>
+    </linearGradient>
+
+    <linearGradient id="dsh-radar-accent">
+      <stop offset="0" stop-color="#2dd4bf"/>
+      <stop offset="1" stop-color="#60a5fa"/>
+    </linearGradient>
+
+    <linearGradient id="dsh-radar-top-line">
+      <stop offset="0" stop-color="#2dd4bf" stop-opacity=".55"/>
+      <stop offset=".5" stop-color="#60a5fa" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#2dd4bf" stop-opacity=".55"/>
+    </linearGradient>
+
+    <linearGradient id="dsh-radar-tint">
+      <stop offset="0" stop-color="#2dd4bf" stop-opacity=".16"/>
+      <stop offset="1" stop-color="#60a5fa" stop-opacity=".10"/>
+    </linearGradient>
+
+    <linearGradient id="dsh-radar-icon-tint" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0" stop-color="#2dd4bf" stop-opacity=".20"/>
+      <stop offset="1" stop-color="#149488" stop-opacity=".24"/>
+    </linearGradient>
+
+    <radialGradient id="dsh-radar-teal-glow">
+      <stop offset="0" stop-color="#2dd4bf" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#2dd4bf" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="dsh-radar-blue-glow">
+      <stop offset="0" stop-color="#60a5fa" stop-opacity=".14"/>
+      <stop offset="1" stop-color="#60a5fa" stop-opacity="0"/>
+    </radialGradient>
+
+    <pattern id="dsh-radar-grid" width="34" height="34" patternUnits="userSpaceOnUse">
+      <path d="M34 .5 H.5 V34" fill="none" stroke="#fff" stroke-opacity=".05"/>
+    </pattern>
+  </defs>
+
+  <style>
+    .dsh-radar {
+      font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont,
+        "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
+        Arial, sans-serif;
+    }
+
+    .dsh-radar .mono {
+      font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco,
+        Consolas, "Liberation Mono", monospace;
+    }
+
+    .dsh-radar .heading { fill: #f2f5fb; font-weight: 700; }
+    .dsh-radar .copy { fill: #d6deec; fill-opacity: .82; }
+    .dsh-radar .muted { fill: #94a0b6; fill-opacity: .85; }
+    .dsh-radar .teal { fill: #2dd4bf; }
+    .dsh-radar .blue { fill: #60a5fa; }
+
+    .dsh-radar .panel {
+      fill: #fff;
+      fill-opacity: .045;
+      stroke: #fff;
+      stroke-opacity: .10;
+    }
+
+    .dsh-radar .panel-soft {
+      fill: #fff;
+      fill-opacity: .03;
+      stroke: #fff;
+      stroke-opacity: .07;
+    }
+
+    .dsh-radar .panel-accent,
+    .dsh-radar .node {
+      stroke: #2dd4bf;
+      stroke-opacity: .45;
+      stroke-width: 1.1;
+    }
+
+    .dsh-radar .panel-accent { fill: #fff; fill-opacity: .03; }
+    .dsh-radar .node { fill: #0a1414; }
+
+    .dsh-radar .icon-tile {
+      fill: url(#dsh-radar-icon-tint);
+      stroke: #2dd4bf;
+      stroke-opacity: .28;
+    }
+
+    .dsh-radar .icon {
+      fill: none;
+      stroke: #2dd4bf;
+      stroke-width: 1.7;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .dsh-radar .tag {
+      fill: url(#dsh-radar-tint);
+      stroke-opacity: .35;
+    }
+
+    .dsh-radar .tag-text {
+      font-size: 11.5px;
+      font-weight: 620;
+    }
+  </style>
+
+  <!-- 背景 -->
+  <g aria-hidden="true">
+    <rect width="1180" height="720" fill="url(#dsh-radar-bg)"/>
+    <circle cx="1015" cy="0" r="330" fill="url(#dsh-radar-teal-glow)"/>
+    <circle cx="0" cy="720" r="300" fill="url(#dsh-radar-blue-glow)"/>
+    <rect width="1180" height="720" fill="url(#dsh-radar-grid)"/>
+    <rect width="1180" height="3" fill="url(#dsh-radar-top-line)" opacity=".9"/>
+  </g>
+
+  <!-- 页眉 -->
+  <text x="56" y="48" font-size="12.5" font-weight="700" letter-spacing="2.4"
+        fill="url(#dsh-radar-accent)">DSH PLUGIN · SEMANTIC RADAR</text>
+  <text x="56" y="86" font-size="32" letter-spacing="-.4"
+        class="heading">Three tools sweep your workspace semantically</text>
+  <text x="56" y="120" font-size="15"
+        class="muted">BM25 + vector + RRF fusion behind a search-first quota; the zg CLI and index stay local.</text>
+
+  <rect x="944" y="45" width="112" height="30" rx="15"
+        fill="url(#dsh-radar-tint)" stroke="#2dd4bf" stroke-opacity=".4"/>
+  <circle cx="963" cy="60" r="3.5" class="teal"/>
+  <text x="975" y="64.5" font-size="12.5" font-weight="650" class="teal">zg ≥ 0.3.0</text>
+
+  <rect x="1072" y="34" width="52" height="52" rx="16" class="icon-tile"/>
+  <g transform="translate(1086 48)" class="icon" aria-hidden="true">
+    <circle cx="12" cy="12" r="10"/>
+    <circle cx="12" cy="12" r="6"/>
+    <circle cx="12" cy="12" r="2"/>
+  </g>
+
+  <!-- 左上卡片 -->
+  <g transform="translate(56 152)">
+    <rect width="324" height="216" rx="18" class="panel"/>
+    <rect x="18" y="18" width="36" height="36" rx="10" class="icon-tile"/>
+    <g transform="translate(27 27) scale(.75)" class="icon" aria-hidden="true">
+      <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>
+      <path d="M12 8v4 M12 16h.01"/>
+    </g>
+    <text x="66" y="42" font-size="16" class="heading">Search-first quota</text>
+
+    <g class="teal" fill-opacity=".8" aria-hidden="true">
+      <circle cx="22" cy="80" r="2.2"/>
+      <circle cx="22" cy="106" r="2.2"/>
+      <circle cx="22" cy="132" r="2.2"/>
+    </g>
+    <g class="copy" font-size="12.5">
+      <text x="36" y="84">command-line grep / rg intercepted</text>
+      <text x="36" y="110">one indexed search unlocks 3 greps</text>
+      <text x="36" y="136">quota shared by root session × index root</text>
+    </g>
+
+    <rect x="18" y="166" width="180" height="30" rx="15" class="tag" stroke="#2dd4bf"/>
+    <text x="108" y="185" text-anchor="middle" class="tag-text teal">rebuild bypass: no cost</text>
+  </g>
+
+  <!-- 左下卡片 -->
+  <g transform="translate(56 392)">
+    <rect width="324" height="216" rx="18" class="panel"/>
+    <rect x="18" y="18" width="36" height="36" rx="10" class="icon-tile"/>
+    <g transform="translate(27 27) scale(.75)" class="icon" aria-hidden="true">
+      <path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/>
+      <path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/>
+      <path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>
+    </g>
+    <text x="66" y="42" font-size="16" class="heading">Embedding catalog</text>
+
+    <g class="teal" fill-opacity=".8" aria-hidden="true">
+      <circle cx="22" cy="80" r="2.2"/>
+      <circle cx="22" cy="106" r="2.2"/>
+      <circle cx="22" cy="132" r="2.2"/>
+    </g>
+    <g class="copy" font-size="12.5">
+      <text x="36" y="84">11 local candidates, 3 backends</text>
+      <text x="36" y="110">default local/qwen3-embedding-0.6b</text>
+      <text x="36" y="136">3 remote qwen, off by default</text>
+    </g>
+
+    <rect x="18" y="166" width="240" height="30" rx="15" class="tag" stroke="#60a5fa"/>
+    <text x="138" y="185" text-anchor="middle" class="tag-text blue">closed allowlist, double-checked</text>
+  </g>
+
+  <!-- 中栏雷达 -->
+  <g transform="translate(400 152)">
+    <rect width="380" height="456" rx="18" class="panel-soft"/>
+
+    <g fill="none" stroke="#2dd4bf" aria-hidden="true">
+      <path d="M190 238 L334 196 A150 150 0 0 1 340 238 Z"
+            fill="url(#dsh-radar-tint)" stroke="none" opacity=".6"/>
+      <path d="M40 238 H340 M190 238 V388" stroke-opacity=".11"/>
+
+      <circle cx="190" cy="238" r="150" stroke-opacity=".20" stroke-dasharray="4 6"/>
+      <circle cx="190" cy="238" r="117" stroke-opacity=".30" stroke-dasharray="4 6"/>
+      <circle cx="190" cy="238" r="84" stroke-opacity=".40"/>
+
+      <path d="M190 78 V206 M88 176 L144 206 M292 176 L236 206"
+            stroke-width="1.2" stroke-opacity=".36" stroke-dasharray="3 5"/>
+
+      <path d="M190 238 L334 196" stroke-width="1.5" stroke-opacity=".5"/>
+      <circle cx="334" cy="196" r="2.8" fill="#2dd4bf" stroke="none"/>
+    </g>
+
+    <g transform="translate(118 18)" text-anchor="middle">
+      <rect width="144" height="60" rx="12" class="node"/>
+      <text x="72" y="25" font-size="13" font-weight="650" class="mono teal">zg_index</text>
+      <text x="72" y="45" font-size="11.5" class="muted">build · rebuild · drop</text>
+      <circle cx="72" cy="60" r="2.6" class="teal" fill-opacity=".9"/>
+    </g>
+
+    <g transform="translate(16 116)" text-anchor="middle">
+      <rect width="144" height="60" rx="12" class="node"/>
+      <text x="72" y="25" font-size="13" font-weight="650" class="mono teal">zg_search</text>
+      <text x="72" y="45" font-size="11.5" class="muted">semantic / hybrid</text>
+      <circle cx="72" cy="60" r="2.6" class="teal" fill-opacity=".9"/>
+    </g>
+
+    <g transform="translate(220 116)" text-anchor="middle">
+      <rect width="144" height="60" rx="12" class="node"/>
+      <text x="72" y="25" font-size="13" font-weight="650" class="mono teal">zg_status</text>
+      <text x="72" y="45" font-size="11.5" class="muted">readiness + progress</text>
+      <circle cx="72" cy="60" r="2.6" class="teal" fill-opacity=".9"/>
+    </g>
+
+    <g transform="translate(115 206)" text-anchor="middle">
+      <rect width="150" height="64" rx="14" class="node"/>
+      <circle cx="61" cy="22" r="3.5" class="teal"/>
+      <text x="82" y="28" font-size="16" font-weight="700" class="mono teal">zg</text>
+      <text x="75" y="49" font-size="11.8" class="muted">BM25 + vector + RRF</text>
+    </g>
+
+    <path d="M16 402 H364 M190 416 V442"
+          fill="none" stroke="#fff" stroke-opacity=".10" aria-hidden="true"/>
+    <g text-anchor="middle" font-size="11.6" class="mono">
+      <text x="95" y="432" class="teal">search-first quota</text>
+      <text x="285" y="432" class="blue">embedding catalog</text>
+    </g>
+  </g>
+
+  <!-- 右上卡片 -->
+  <g transform="translate(800 152)">
+    <rect width="324" height="216" rx="18" class="panel-accent"/>
+    <rect x="18" y="18" width="36" height="36" rx="10" class="icon-tile"/>
+    <g transform="translate(27 27) scale(.75)" class="icon" aria-hidden="true">
+      <rect x="16" y="16" width="6" height="6" rx="1"/>
+      <rect x="2" y="16" width="6" height="6" rx="1"/>
+      <rect x="9" y="2" width="6" height="6" rx="1"/>
+      <path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3 M12 12V8"/>
+    </g>
+    <text x="66" y="42" font-size="16" class="heading">CLI / MCP transport</text>
+
+    <g class="teal" fill-opacity=".8" aria-hidden="true">
+      <circle cx="22" cy="80" r="2.2"/>
+      <circle cx="22" cy="106" r="2.2"/>
+      <circle cx="22" cy="132" r="2.2"/>
+    </g>
+    <g class="copy" font-size="12.5">
+      <text x="36" y="84">auto: ready daemon → server, else CLI</text>
+      <text x="36" y="110">mcp mode self-starts zg --server on</text>
+      <text x="36" y="136">random token persisted 0600, Bearer</text>
+    </g>
+
+    <rect x="18" y="166" width="176" height="30" rx="15" class="tag" stroke="#2dd4bf"/>
+    <text x="106" y="185" text-anchor="middle" class="tag-text teal">127.0.0.1:7999 default</text>
+  </g>
+
+  <!-- 右下卡片 -->
+  <g transform="translate(800 392)">
+    <rect width="324" height="216" rx="18" class="panel"/>
+    <rect x="18" y="18" width="36" height="36" rx="10" class="icon-tile"/>
+    <g transform="translate(27 27) scale(.75)" class="icon" aria-hidden="true">
+      <circle cx="12" cy="12" r="10"/>
+      <path d="M12 6v6l4 2"/>
+    </g>
+    <text x="66" y="42" font-size="16" class="heading">Rebuild background jobs</text>
+
+    <g class="teal" fill-opacity=".8" aria-hidden="true">
+      <circle cx="22" cy="80" r="2.2"/>
+      <circle cx="22" cy="106" r="2.2"/>
+      <circle cx="22" cy="132" r="2.2"/>
+    </g>
+    <g class="copy" font-size="12.5">
+      <text x="36" y="84">zvecGrepRebuild: roots / rebuild / status</text>
+      <text x="36" y="110">official host job registry, model-visible</text>
+      <text x="36" y="136">same-root claim is exclusive; 2 s polling</text>
+    </g>
+
+    <rect x="18" y="166" width="188" height="30" rx="15" class="tag" stroke="#60a5fa"/>
+    <text x="112" y="185" text-anchor="middle" class="tag-text blue">job id &lt;hex16&gt; per host</text>
+  </g>
+
+  <!-- 页脚 -->
+  <rect x="56" y="632" width="1068" height="56" rx="14" class="panel-soft"/>
+  <rect x="70" y="646" width="3" height="28" rx="1.5" fill="url(#dsh-radar-accent)"/>
+  <text x="86" y="665" font-size="13.5"
+        class="copy">Local-first: the plugin writes only its daemon token (0600, removed on stop); credentials live in env names, never argv.</text>
+</svg>

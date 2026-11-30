@@ -33,7 +33,7 @@ export const DEFAULT_EMBEDDING = "local/qwen3-embedding-0.6b";
 const TRANSFORMERS_JS_BACKEND: LocalEmbeddingBackend = "transformers-js";
 
 /**
- * 本地候选清单，按后端分三档（体积/语言规则，实测 zg v0.2.2）：
+ * 本地候选清单，按后端分三档（体积/语言规则，清单与 zg 0.3.0 的 `zg --help models` 现量核对）：
  *   - llama-cpp：qwen3-embedding-0.6b 约 640MB（本包默认）、
  *     embeddinggemma-300m 约 300MB（英文）——两档都要原生件，Metal 加速由 zg 侧 device=auto 试；
  *   - model2vec：potion-code-16m-v2 约 32MB（代码专用、最轻最快）、potion-multilingual-128m

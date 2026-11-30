@@ -21,9 +21,8 @@ import type {
   RemoteResult,
   TypertCodec,
 } from "@deepseek-ai/dsh-typert-protocol";
-import { isRecord } from "@jayyuen66/dsh-plugin-shared/client";
-import { isRemoteMounter } from "@jayyuen66/dsh-plugin-shared/lib/typert-client";
-import type { RemoteHost } from "@jayyuen66/dsh-plugin-shared/lib/typert-client";
+import { isRecord, parseOrThrow, remoteMounterOf } from "@jayyuen66/dsh-plugin-shared/client";
+import type { RemoteHost } from "@jayyuen66/dsh-plugin-shared/client";
 import { z } from "zod";
 
 import type {
@@ -36,9 +35,8 @@ import type {
 
 import { REBUILD_REMOTE_NAMESPACE } from "../lib/rebuild-shape.ts";
 /** 客户端上下文里本模块用到的那一位：**显式读取**一个可选服务（见文件头为什么不用
- *  inject）。正主在 shared `./lib/typert-client`（含 isRemoteMounter，七份逐字副本收编）。
+ *  inject）。正主在 shared `./client`（含 isRemoteMounter，七份逐字副本收编）。
  *  再导出放在 import 块之后：夹在中间会让后续 import 被判「不在文件顶部」。 */
-export type { RemoteHost } from "@jayyuen66/dsh-plugin-shared/lib/typert-client";
 
 const REBUILD_NAMESPACE = REBUILD_REMOTE_NAMESPACE;
 
@@ -50,14 +48,6 @@ const REBUILD_SERVICE_KEY = `remote.${REBUILD_NAMESPACE}`;
 const PACKAGE_NAME = "@jayyuen66/dsh-zvec-grep";
 
 /** strict codec 的统一的返回点：失败交给 zod 的 `prettifyError`，读到的是一份带字段路径的说明。 */
-function parseOrThrow<Result>(schema: z.ZodType<Result>, value: unknown): Result {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) {
-    throw new TypeError(z.prettifyError(parsed.error));
-  }
-  return parsed.data;
-}
-
 const START_SCHEMA = z.object(
   {
     // 非空是必要判据：空 root 在宿主侧会被当成「没给路径」再退到默认工作区，而卡片这边
@@ -87,7 +77,7 @@ const START_CODEC: TypertCodec<RebuildStartRequest> = {
   typeSymbol: `${PACKAGE_NAME}#rebuild-request`,
   create: () => ({
     parse(value: unknown): RebuildStartRequest {
-      return parseOrThrow(START_SCHEMA, value);
+      return parseOrThrow(START_SCHEMA, value, z.prettifyError);
     },
   }),
 };
@@ -98,7 +88,7 @@ const STATUS_CODEC: TypertCodec<RebuildStatusRequest> = {
   typeSymbol: `${PACKAGE_NAME}#rebuild-status-request`,
   create: () => ({
     parse(value: unknown): RebuildStatusRequest {
-      return parseOrThrow(STATUS_SCHEMA, value);
+      return parseOrThrow(STATUS_SCHEMA, value, z.prettifyError);
     },
   }),
 };
@@ -193,8 +183,8 @@ function buildRebuildReader(ctx: RemoteHost, messages: RebuildReaderMessages): R
     // remote 是未写进 inject 的可选服务，cordis 不保证提供方在卡片 apply 之前完成注册：
     // 每次调用现读（与宿主侧可选服务的既定规则一致），缺席时点名抛错——把 apply 期读到
     // 的 undefined 定死，读取器就永远起不来，且没有任何时机重新解析。
-    const mounter = ctx.get?.("remote");
-    if (!isRemoteMounter(mounter)) {
+    const mounter = remoteMounterOf(ctx, true);
+    if (mounter === undefined) {
       throw new Error(messages.remoteMissing());
     }
     try {

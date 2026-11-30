@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1180" height="720" viewBox="0 0 1180 720"
+     class="dsh-radar" lang="zh-CN" xml:lang="zh-CN" role="img" aria-labelledby="dsh-title" aria-describedby="dsh-desc">
+  <title id="dsh-title">DSH 插件 · 语义雷达 — 三枚工具对工作区做语义扫描</title>
+  <desc id="dsh-desc">BM25 + 向量 + RRF 融合检索，藏在 search-first 配额后面；zg 与索引都不出本机。</desc>
+  <style>
+    .dsh-radar text { font-family: Inter, system-ui, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif; }
+    .dsh-radar .dsh-mono { font-family: ui-monospace, 'SF Mono', Menlo, Monaco, Consolas, 'Liberation Mono', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', monospace; }
+    .dsh-t1 { fill: #f2f5fb; font-weight: 700; } .dsh-t2 { fill: #d6deec; fill-opacity: .82; } .dsh-t3 { fill: #94a0b6; fill-opacity: .85; }
+    .dsh-icon { fill: none; stroke: #2dd4bf; stroke-linecap: round; stroke-linejoin: round; }
+  </style>
+  <defs>
+    <linearGradient id="dsh-bg" x2="100%" y2="100%"><stop stop-color="#0a1414"/><stop offset="1" stop-color="#080f10"/></linearGradient>
+    <linearGradient id="dsh-chip"><stop stop-color="#2dd4bf" stop-opacity=".16"/><stop offset="1" stop-color="#60a5fa" stop-opacity=".10"/></linearGradient>
+    <linearGradient id="dsh-tile" x2="100%" y2="100%"><stop stop-color="#2dd4bf" stop-opacity=".20"/><stop offset="1" stop-color="#149488" stop-opacity=".24"/></linearGradient>
+    <linearGradient id="dsh-bar"><stop stop-color="#2dd4bf" stop-opacity=".55"/><stop offset=".5" stop-color="#60a5fa" stop-opacity=".55"/><stop offset="1" stop-color="#2dd4bf" stop-opacity=".55"/></linearGradient>
+    <linearGradient id="dsh-accent"><stop stop-color="#2dd4bf"/><stop offset="1" stop-color="#60a5fa"/></linearGradient>
+    <radialGradient id="dsh-teal-glow"><stop stop-color="#2dd4bf" stop-opacity=".22"/><stop offset="1" stop-color="#2dd4bf" stop-opacity="0"/></radialGradient>
+    <radialGradient id="dsh-blue-glow"><stop stop-color="#60a5fa" stop-opacity=".14"/><stop offset="1" stop-color="#60a5fa" stop-opacity="0"/></radialGradient>
+    <pattern id="dsh-grid" width="34" height="34" patternUnits="userSpaceOnUse"><path d="M.5 34V.5H34" fill="none" stroke="#fff" stroke-opacity=".05"/></pattern>
+    <symbol id="dsh-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></symbol>
+    <symbol id="dsh-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z M12 8v4 M12 16h.01"/></symbol>
+    <symbol id="dsh-network" viewBox="0 0 24 24"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3 M12 12V8"/></symbol>
+    <symbol id="dsh-layers" viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z M22 17.65l-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65 M22 12.65l-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></symbol>
+    <symbol id="dsh-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8 M21 3v5h-5 M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16 M8 16H3v5"/></symbol>
+    <g id="dsh-panel"><rect width="314" height="170" rx="18" fill="#fff" fill-opacity=".045" stroke="#fff" stroke-opacity=".10"/><rect x="18" y="16" width="34" height="34" rx="10" fill="url(#dsh-tile)" stroke="#2dd4bf" stroke-opacity=".28"/>
+      <g fill="#2dd4bf" fill-opacity=".8"><circle cx="21" cy="65" r="2.2"/><circle cx="21" cy="88" r="2.2"/><circle cx="21" cy="111" r="2.2"/></g></g>
+    <g id="dsh-tool"><rect x="-66" y="-27" width="132" height="54" rx="12" fill="#0d1819"/><rect x="-66" y="-27" width="132" height="54" rx="12" fill="#fff" fill-opacity=".03" stroke="#2dd4bf" stroke-opacity=".45" stroke-width="1.1"/><circle cx="52" cy="-13" r="2.6" fill="#2dd4bf" fill-opacity=".9"/></g>
+  </defs>
+  <g aria-hidden="true"><rect width="1180" height="720" fill="url(#dsh-bg)"/><circle cx="1014.8" cy="0" r="330" fill="url(#dsh-teal-glow)"/><circle cx="0" cy="720" r="300" fill="url(#dsh-blue-glow)"/>
+    <rect width="1180" height="720" fill="url(#dsh-grid)"/><rect width="1180" height="3" fill="url(#dsh-bar)" opacity=".9"/></g>
+  <text x="56" y="48" font-size="12.5" font-weight="700" fill="url(#dsh-accent)">DSH 插件 · 语义雷达</text>
+  <text x="56" y="86" font-size="31" class="dsh-t1">三枚工具对工作区做语义扫描</text>
+  <text x="56" y="120" font-size="15" class="dsh-t3">BM25 + 向量 + RRF 融合检索，藏在 search-first 配额后面；zg 与索引都不出本机。</text>
+  <g transform="translate(944 45)"><rect width="112" height="30" rx="15" fill="url(#dsh-chip)" stroke="#2dd4bf" stroke-opacity=".4"/><circle cx="16" cy="15" r="3.5" fill="#2dd4bf"/><text x="27" y="19.5" font-size="12.5" font-weight="600" fill="#2dd4bf">zg ≥ 0.3.0</text></g>
+  <g transform="translate(1072 34)" aria-hidden="true"><rect width="52" height="52" rx="16" fill="url(#dsh-tile)" stroke="#2dd4bf" stroke-opacity=".28"/><use href="#dsh-target" xlink:href="#dsh-target" x="14" y="14" width="24" height="24" class="dsh-icon" stroke-width="1.8"/></g>
+  <g transform="translate(590 378)" text-anchor="middle">
+    <g fill="none" stroke="#2dd4bf" aria-hidden="true"><circle r="96" stroke-opacity=".4"/><circle r="148" stroke-opacity=".3" stroke-dasharray="4 6"/><circle r="196" stroke-opacity=".2" stroke-dasharray="4 6"/><path d="M0 0V-148 M0 0L-128.17 74 M0 0L128.17 74" stroke-opacity=".5" stroke-width="1.3" stroke-linecap="round"/></g>
+    <circle r="60" fill="#0d1819"/><circle r="60" fill="url(#dsh-tile)" stroke="#2dd4bf" stroke-opacity=".5" stroke-width="1.2"/>
+    <text y="-5" font-size="15" font-weight="700" fill="#2dd4bf" class="dsh-mono">zg</text><text y="15" font-size="10.8" class="dsh-t3">BM25 + 向量 + RRF</text>
+    <g transform="translate(0 -148)"><use href="#dsh-tool" xlink:href="#dsh-tool"/><text y="-5" font-size="12.6" fill="#2dd4bf" class="dsh-mono">zg_index</text><text y="13" font-size="11" class="dsh-t3">建 / 重建 / 删索引</text></g>
+    <g transform="translate(-128.17 74)"><use href="#dsh-tool" xlink:href="#dsh-tool"/><text y="-5" font-size="12.6" fill="#2dd4bf" class="dsh-mono">zg_search</text><text y="13" font-size="11" class="dsh-t3">语义 / 混合检索</text></g>
+    <g transform="translate(128.17 74)"><use href="#dsh-tool" xlink:href="#dsh-tool"/><text y="-5" font-size="12.6" fill="#2dd4bf" class="dsh-mono">zg_status</text><text y="13" font-size="11" class="dsh-t3">就绪态与进度</text></g>
+    <g transform="translate(-120 155)"><rect x="-68" y="-11" width="136" height="22" rx="11" fill="#0d1819"/><rect x="-68" y="-11" width="136" height="22" rx="11" fill="url(#dsh-chip)" stroke="#2dd4bf" stroke-opacity=".35"/><text y="4" font-size="11.6" fill="#2dd4bf" class="dsh-mono">search-first 配额</text></g>
+    <g transform="translate(120 155)"><rect x="-62" y="-11" width="124" height="22" rx="11" fill="#0d1819"/><rect x="-62" y="-11" width="124" height="22" rx="11" fill="url(#dsh-chip)" stroke="#60a5fa" stroke-opacity=".35"/><text y="4" font-size="11.6" fill="#60a5fa" class="dsh-mono">embedding 目录</text></g>
+  </g>
+  <g transform="translate(56 152)">
+    <use href="#dsh-panel" xlink:href="#dsh-panel"/><use href="#dsh-shield" xlink:href="#dsh-shield" x="26.5" y="24.5" width="17" height="17" class="dsh-icon" stroke-width="2.2"/><text x="64" y="38" font-size="14.6" class="dsh-t1">Search-first 配额</text>
+    <text font-size="12.5" class="dsh-t2"><tspan x="34" y="69">命令位上的 grep/rg 先被拦</tspan><tspan x="34" y="92">一次成功读索引的 zg_search 发 3 次</tspan><tspan x="34" y="115">配额按 根会话 × 索引根 分片共享</tspan></text>
+    <rect x="18" y="131" width="136" height="24" rx="12" fill="url(#dsh-chip)" stroke="#2dd4bf" stroke-opacity=".35"/><text x="86" y="147" text-anchor="middle" font-size="11.5" font-weight="600" fill="#2dd4bf">重建占锁时不扣额度</text></g>
+  <g transform="translate(810 152)">
+    <use href="#dsh-panel" xlink:href="#dsh-panel"/><use href="#dsh-network" xlink:href="#dsh-network" x="26.5" y="24.5" width="17" height="17" class="dsh-icon" stroke-width="2.2"/><text x="64" y="38" font-size="14.6" class="dsh-t1">CLI / MCP 传输</text>
+    <text font-size="12.5" class="dsh-t2"><tspan x="34" y="69">auto：daemon 就绪走 server，否则 CLI</tspan><tspan x="34" y="92">mcp 模式自启 zg --server on</tspan><tspan x="34" y="115">随机 token 0600 落盘作 Bearer</tspan></text>
+    <rect x="18" y="131" width="144" height="24" rx="12" fill="url(#dsh-chip)" stroke="#2dd4bf" stroke-opacity=".35"/><text x="90" y="147" text-anchor="middle" font-size="11.5" font-weight="600" fill="#2dd4bf">默认 127.0.0.1:7999</text></g>
+  <g transform="translate(56 434)">
+    <use href="#dsh-panel" xlink:href="#dsh-panel"/><use href="#dsh-layers" xlink:href="#dsh-layers" x="26.5" y="24.5" width="17" height="17" class="dsh-icon" stroke-width="2.2"/><text x="64" y="38" font-size="14.6" class="dsh-t1">Embedding 目录</text>
+    <text font-size="12.5" class="dsh-t2"><tspan x="34" y="69">本地 11 个候选，3 档后端</tspan><tspan x="34" y="92">默认 local/qwen3-embedding-0.6b</tspan><tspan x="34" y="115">远程仅 3 枚 qwen，默认关</tspan></text>
+    <rect x="18" y="131" width="150" height="24" rx="12" fill="url(#dsh-chip)" stroke="#60a5fa" stroke-opacity=".35"/><text x="93" y="147" text-anchor="middle" font-size="11.5" font-weight="600" fill="#60a5fa">闭集 allowlist 双保险</text></g>
+  <g transform="translate(810 434)">
+    <use href="#dsh-panel" xlink:href="#dsh-panel"/><use href="#dsh-refresh" xlink:href="#dsh-refresh" x="26.5" y="24.5" width="17" height="17" class="dsh-icon" stroke-width="2.2"/><text x="64" y="38" font-size="14.6" class="dsh-t1">Rebuild 后台作业</text>
+    <text font-size="12.5" class="dsh-t2"><tspan x="34" y="69">zvecGrepRebuild：roots / rebuild / status</tspan><tspan x="34" y="92">挂官方宿主作业注册表，模型可见</tspan><tspan x="34" y="115">同根互斥 claim；卡片 2 秒轮询</tspan></text>
+    <rect x="18" y="131" width="180" height="24" rx="12" fill="url(#dsh-chip)" stroke="#60a5fa" stroke-opacity=".35"/><text x="108" y="147" text-anchor="middle" font-size="11.5" font-weight="600" fill="#60a5fa">作业号 &lt;hex16&gt; 由宿主签发</text></g>
+  <g transform="translate(56 636)"><rect width="1068" height="56" rx="14" fill="#fff" fill-opacity=".03" stroke="#fff" stroke-opacity=".07"/><rect x="12" y="12" width="3" height="32" rx="1.5" fill="url(#dsh-accent)"/>
+    <text x="28" y="33" font-size="13.5" class="dsh-t2">本地优先：插件只写 daemon token（0600，停止后删除）；凭据只存环境变量名，绝不进 argv。</text></g>
+</svg>

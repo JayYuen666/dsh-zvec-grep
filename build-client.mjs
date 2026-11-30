@@ -10,6 +10,7 @@
 // 运行：node build-client.mjs（或 npm run build:client）。buildClient() 供测试导入。
 import path from "node:path";
 import { rolldown } from "rolldown";
+import { parseAst } from "rolldown/parseAst";
 import {
   buildClientBundle,
   REACT_RUNTIME_MODULES,
@@ -20,6 +21,14 @@ import { invokedDirectly, writeArtifact } from "@jayyuen66/dsh-plugin-shared/lib
 export { singleEntryChunk } from "@jayyuen66/dsh-plugin-shared/lib/build-artifacts";
 
 const root = import.meta.dirname;
+
+/**
+ * 注入给 build-client 的解析器：产物里的 require 调用判据读 AST，不再扫文本。
+ * @param {string} code
+ * @param {string} id
+ * @returns {unknown}
+ */
+const parseClientBody = (code, id) => parseAst(code, { lang: "js" }, id);
 
 /**
  * 包名同源的一次核对，两次调用共用这一份判据。
@@ -62,6 +71,7 @@ export async function buildClient() {
   return buildClientBundle({
     root,
     rolldown,
+    parseAst: parseClientBody,
     externals: CLIENT_EXTERNALS,
     minify: true,
     header:

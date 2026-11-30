@@ -14,7 +14,7 @@ import { fill } from "../lib/messages.ts";
 import { UI_MESSAGES } from "../src/ui-messages.ts";
 import type { LocaleNs, Translate, UiMessages } from "../src/ui-messages.ts";
 import type { BuiltInLocaleId } from "@deepseek-ai/dsh-client-locale/client";
-import type { LocaleDictOf } from "@deepseek-ai/dsh-client-ui-slots";
+import type { LocaleDictOf } from "@deepseek-ai/dsh-client-ui-slots/client";
 import type { ConfigForm, ConfigFormSnapshot } from "@deepseek-ai/dsh-client-ui-settings/client";
 
 // 模块表 id 必须等于包名（dsh 的 client-modules 只扫裸包名条目并按包名建键）：
@@ -53,7 +53,7 @@ function linksToThisCheckout(target: unknown): boolean {
  * 里本包那一条，即 `plugins.bundle.config` 唯一可命中的 key。
  *
  * 必须**解析**而不是在测试里抄一份字符串：上一版把 key 写成裸条目 id（`zvec-grep`），
- * 而宿主派发的是 bundle 包名（installed dsh-client-ui-plugin-manager/lib/client.js:1821
+ * 而宿主派发的是 bundle 包名（installed dsh-client-ui-plugin-manager/lib/client.js
  * `renderSlot(..., { entryKey: pkg.name })`；slot-contract.d.ts「keyed by the
  * bundle's package name」），测试跟着硬抄同一个错值就一直绿，插件页面上却什么都没渲染。
  * 顺带钉住两件事：清单里确有这一条（否则改名的漂移没人拦）、profile 的 link 目标就是
@@ -393,6 +393,12 @@ describe("buildClient()", () => {
     assert.ok(out.includes("locale.register("), "官方 locale 注册面在产物里");
   });
 
+  it("重建运行期渲染 ProgressBar，完成态只留日志面板", () => {
+    const source = readFileSync(new URL("../src/client-entry.ts", import.meta.url), "utf8");
+    assert.match(source, /createElement\(ProgressBar, \{ label: t\("rebuildRunning"\) \}\)/u);
+    assert.match(source, /rebuild\.phase !== "running"/u);
+  });
+
   it("ZgCard 的配置值取自 snap.value 那一层，不是整枚快照", () => {
     // 快照契约是 {status, writable, value: {...}}：把 snap 整个当 value 用时配置读不到，
     // 卡片只会恒显示默认值，而且一声不响。压缩会 mangle 局部变量，判据读源码而不是产物。
@@ -466,9 +472,6 @@ async function loadClientExports(): Promise<{
         TextField: () => null,
         ToggleField: () => null,
         diffTouched: () => [],
-        ensureCardUiCss: () => () => {
-          void 0;
-        },
         errorText: String,
         splitHint: () => ({}),
         useInvalidFields: () => ({
@@ -523,9 +526,9 @@ describe("client.js 冒烟（stub ModuleLoader + stub react）", () => {
     const { apply } = await loadClientExports();
     const { ctx, trace } = makeHost(form);
     apply(ctx);
-    // 0.1.7 起 settings 命名空间 = 本包 cordis.patch.yml 的裸条目 id（不是
+    // 当前宿主的 settings 命名空间 = 本包 cordis.patch.yml 的裸条目 id（不是
     // @jayyuen66/dsh-zvec-grep）：configForms.get() 把入参原样当命名空间用（installed
-    // dsh-client-ui-settings/lib/client.js:1309-1315）。id 取自 patch 文件，不在测试里抄。
+    // dsh-client-ui-settings/lib/client.js）。id 取自 patch 文件，不在测试里抄。
     const bareIds = patchEntryIds();
     assert.deepEqual(bareIds, ["zvec-grep"], "cordis.patch.yml 只声明一行裸条目 id");
     assert.deepEqual(trace.entryIds, bareIds, "只取本条目那张共享表单，且只取一次");
@@ -538,7 +541,7 @@ describe("client.js 冒烟（stub ModuleLoader + stub react）", () => {
     const bundleName = profileBundleName();
     assert.equal(trace.desc.key, bundleName);
     // 反向漂移钉：key 不得退回裸条目 id，也不得是「包名#行 id」那种行槽写法
-    // （installed plugin-manager/lib/client.js:27-28 `rowConfigKey`，本包没有行槽）。
+    // （installed plugin-manager/lib/client.js `rowConfigKey`，本包没有行槽）。
     assert.notEqual(trace.desc.key, bareIds[0], "key 不再是条目 id：那正是卡片不渲染的写法");
     assert.ok(
       typeof trace.desc.key === "string" && !trace.desc.key.includes("#"),
@@ -645,7 +648,12 @@ describe("client.js 冒烟（stub ModuleLoader + stub react）", () => {
     const { ctx, trace: host, language } = makeHost(fakeForm(formTrace));
     apply(ctx);
     const { effects, dicts } = host;
-    // 样式 effect 只登记不执行（没有 document）；locale 字典 effect 必须可回收。
+    assert.equal(
+      effects.some((entry) => entry.label === "zvec-grep-card: shared styles"),
+      false,
+      "共享样式由宿主 renderer 管理，客户端不得注册样式注入 effect",
+    );
+    // locale 字典 effect 必须可回收。
     const localeEffect = effects.find(
       (entry) => entry.label === "zvec-grep-card: locale dictionaries",
     );

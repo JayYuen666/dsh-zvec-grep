@@ -1,6 +1,7 @@
 import path from "node:path";
 import { createRequire } from "node:module";
 import { defineConfig } from "vitest/config";
+import { parseAst } from "rolldown/parseAst";
 import { definePackageConfig } from "@jayyuen66/dsh-plugin-shared/config/vitest.base";
 import { viteDecorators } from "@jayyuen66/dsh-plugin-shared/lib/decorator-lowering";
 
@@ -12,6 +13,10 @@ const tscEntry = path.join(
   "bin",
   "tsc",
 );
+
+/** 装饰器门槛用的解析器：注入本仓的 rolldown parseAst（shared 不声明 rolldown 依赖）。 */
+const parseSource = (code: string, id: string): ReturnType<typeof parseAst> =>
+  parseAst(code, { lang: "ts" }, id);
 
 // 公共配置（test.include / environment / testTimeout / provider / exclude / reporter /
 // reportsDirectory / 四项 100% 阈值）在 shared/config/vitest.base.ts 唯一来源；这里只留本包差异。
@@ -29,5 +34,5 @@ const base = definePackageConfig({
 
 export default defineConfig({
   ...base,
-  plugins: [...(base.plugins ?? []), viteDecorators({ tscEntry })],
+  plugins: [...(base.plugins ?? []), viteDecorators({ tscEntry, parseAst: parseSource })],
 });

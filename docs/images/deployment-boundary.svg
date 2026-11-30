@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" id="dsh-zg-boundary" width="1180" height="720" viewBox="0 0 1180 720" preserveAspectRatio="xMidYMid meet" role="img" aria-labelledby="dsh-zg-boundary-title" aria-describedby="dsh-zg-boundary-desc" xml:lang="en" font-family="Inter,system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-size="12">
+  <title id="dsh-zg-boundary-title">DSH plugin · Deployment boundary: eleven off-card values, three external prerequisites</title>
+  <desc id="dsh-zg-boundary-desc">The eleven zvec-grep deployment values cover time and buffers, process and endpoint, remote embedding and root approval. They are set only in the plugin row's config: block and need a restart. The zg CLI 0.3.0 or newer and a daemon are external prerequisites.</desc>
+  <defs>
+    <linearGradient id="dsh-zg-boundary-bg" x2="100%" y2="100%"><stop offset="0" stop-color="#0a1414"/><stop offset="1" stop-color="#080f10"/></linearGradient>
+    <linearGradient id="dsh-zg-boundary-accent"><stop offset="0" stop-color="#2dd4bf"/><stop offset="1" stop-color="#60a5fa"/></linearGradient>
+    <linearGradient id="dsh-zg-boundary-stripe"><stop offset="0" stop-color="#2dd4bf" stop-opacity=".55"/><stop offset=".5" stop-color="#60a5fa" stop-opacity=".55"/><stop offset="1" stop-color="#2dd4bf" stop-opacity=".55"/></linearGradient>
+    <linearGradient id="dsh-zg-boundary-chip"><stop offset="0" stop-color="#2dd4bf" stop-opacity=".16"/><stop offset="1" stop-color="#60a5fa" stop-opacity=".10"/></linearGradient>
+    <linearGradient id="dsh-zg-boundary-tile" x2="100%" y2="100%"><stop offset="0" stop-color="#2dd4bf" stop-opacity=".20"/><stop offset="1" stop-color="#149488" stop-opacity=".24"/></linearGradient>
+    <radialGradient id="dsh-zg-boundary-glow-a" gradientUnits="userSpaceOnUse" cx="1014.8" cy="0" r="330"><stop offset="0" stop-color="#2dd4bf" stop-opacity=".22"/><stop offset="1" stop-color="#2dd4bf" stop-opacity="0"/></radialGradient>
+    <radialGradient id="dsh-zg-boundary-glow-b" gradientUnits="userSpaceOnUse" cx="0" cy="720" r="300"><stop offset="0" stop-color="#60a5fa" stop-opacity=".14"/><stop offset="1" stop-color="#60a5fa" stop-opacity="0"/></radialGradient>
+    <pattern id="dsh-zg-boundary-grid" width="34" height="34" patternUnits="userSpaceOnUse"><path d="M0 .5H34M.5 0V34" fill="none" stroke="#fff" stroke-opacity=".05"/></pattern>
+  </defs>
+  <style>
+    #dsh-zg-boundary .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace} #dsh-zg-boundary .strong{fill:#f2f5fb;font-weight:700}
+    #dsh-zg-boundary .copy{fill:#d6deec;fill-opacity:.82} #dsh-zg-boundary .muted{fill:#94a0b6;fill-opacity:.85} #dsh-zg-boundary .teal{fill:#2dd4bf;font-weight:700}
+    #dsh-zg-boundary .panel{fill:#fff;fill-opacity:.045;stroke:#fff;stroke-opacity:.10} #dsh-zg-boundary .rule{fill:none;stroke:#fff;stroke-opacity:.10}
+    #dsh-zg-boundary .tile{fill:url(#dsh-zg-boundary-tile);stroke:#2dd4bf;stroke-opacity:.28} #dsh-zg-boundary .chip{fill:url(#dsh-zg-boundary-chip);stroke:#2dd4bf;stroke-opacity:.40}
+    #dsh-zg-boundary .icon{fill:none;stroke:#2dd4bf;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+  </style>
+  <rect width="1180" height="720" fill="url(#dsh-zg-boundary-bg) #080f10"/><rect width="1180" height="720" fill="url(#dsh-zg-boundary-glow-a)"/><rect width="1180" height="720" fill="url(#dsh-zg-boundary-glow-b)"/><rect width="1180" height="720" fill="url(#dsh-zg-boundary-grid)"/><rect width="1180" height="3" fill="url(#dsh-zg-boundary-stripe)" opacity=".9"/>
+  <text x="45" y="48" font-size="13" font-weight="700" fill="url(#dsh-zg-boundary-accent) #2dd4bf">DSH PLUGIN · DEPLOYMENT BOUNDARY</text>
+  <rect x="894" y="27" width="184" height="32" rx="16" class="chip"/><circle cx="919" cy="43" r="3.5" fill="#2dd4bf"/><text x="931" y="47.5" font-size="13" class="teal">11 off-card · restart</text>
+  <rect x="1093" y="22" width="42" height="42" rx="12" class="tile"/><path class="icon" aria-hidden="true" transform="translate(1102 31)" d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>
+  <text x="45" y="89" font-size="32" class="strong">Eleven off-card values, three external prerequisites</text>
+  <text x="45" y="121" font-size="15" class="muted">The only place to change them is this plugin's config: block; restart to apply.</text>
+  <g transform="translate(45 146)">
+    <rect width="352" height="445" rx="14" class="panel"/><path d="M16 55H336M16 362H336" class="rule"/>
+    <rect x="16" y="14" width="30" height="30" rx="9" class="tile"/><g transform="translate(22 20) scale(.75)" class="icon" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></g><text x="58" y="35" font-size="16" class="strong">Time &amp; buffers</text><rect x="252" y="16" width="84" height="26" rx="13" class="chip"/><text x="294" y="33.5" text-anchor="middle" class="teal">5 values</text>
+    <text x="16" y="81" font-size="13" class="mono strong">searchTimeoutMs</text><text x="336" y="81" text-anchor="end" class="teal">5 min</text><text x="16" y="101" class="copy">Foreground search; covers --refresh wait</text>
+    <text x="16" y="138" font-size="13" class="mono strong">statusTimeoutMs</text><text x="336" y="138" text-anchor="end" class="teal">60s</text><text x="16" y="158" class="copy">Foreground zg_status</text>
+    <text x="16" y="195" font-size="13" class="mono strong">indexTimeoutMs</text><text x="336" y="195" text-anchor="end" class="teal">10 min</text><text x="16" y="215" class="copy">Foreground index + background kill timer</text>
+    <text x="16" y="252" font-size="13" class="mono strong">rebuildWaitMs</text><text x="336" y="252" text-anchor="end" class="teal">2 min</text><text x="16" y="272" class="copy">Upper bound waiting for the same-root rebuild</text>
+    <text x="16" y="309" font-size="13" class="mono strong">stdoutMaxBytes</text><text x="336" y="309" text-anchor="end" class="teal">400k</text><text x="16" y="329" class="copy">Executor buffer; overflow is clipped, spill allowed</text>
+    <text x="16" y="389" class="muted">Foreground timeouts cover sync refresh; <tspan x="16" y="407">indexTimeout matches the host's 10-minute cap.</tspan></text>
+  </g>
+  <g transform="translate(414 146)">
+    <rect width="352" height="194" rx="14" class="panel"/><path d="M16 55H336" class="rule"/>
+    <rect x="16" y="14" width="30" height="30" rx="9" class="tile"/><path d="M4 17l6-6-6-6M12 19h8" transform="translate(22 20) scale(.75)" class="icon" aria-hidden="true"/><text x="58" y="35" font-size="16" class="strong">Process &amp; endpoint</text><rect x="252" y="16" width="84" height="26" rx="13" class="chip"/><text x="294" y="33.5" text-anchor="middle" class="teal">2 values</text>
+    <text x="16" y="81" font-size="13" class="mono strong">clientMode</text><text x="336" y="81" text-anchor="end" class="teal">auto · auto | direct | server</text><text x="16" y="101" class="copy">CLI --mode; auto by default, <tspan x="16" y="118">server never falls back</tspan></text>
+    <text x="16" y="138" font-size="13" class="mono strong">daemonUrl</text><text x="336" y="138" text-anchor="end" class="mono teal">127.0.0.1:7999/mcp</text><text x="16" y="158" class="copy">MCP endpoint; a self-started daemon <tspan x="16" y="175">listens here too</tspan></text>
+  </g>
+  <g transform="translate(414 356)">
+    <rect width="352" height="235" rx="14" class="panel"/><text x="16" y="29" font-size="15" class="strong">External prerequisites</text><path d="M16 42H336M16 188H336" class="rule"/>
+    <circle cx="20" cy="55" r="2.6" fill="#2dd4bf"/><text x="32" y="59" class="copy"><tspan class="mono">zg</tspan> ≥ 0.3.0; older versions are refused <tspan x="32" y="76">before command build</tspan></text>
+    <circle cx="20" cy="93" r="2.6" fill="#2dd4bf"/><text x="32" y="97" class="copy">Install: <tspan class="mono">npm i -g @zvec/zvec-grep</tspan></text>
+    <circle cx="20" cy="115" r="2.6" fill="#2dd4bf"/><text x="32" y="119" class="copy">Background refresh and model pools <tspan x="32" y="136">need a daemon</tspan></text>
+    <circle cx="20" cy="154" r="2.6" fill="#2dd4bf"/><text x="32" y="158" class="copy">Self-started daemon: random token, 0600 file <tspan x="32" y="175" class="mono">dsh-zvec-grep.token</tspan></text>
+    <text x="16" y="203" class="muted">A user-started daemon is only probed; <tspan x="16" y="220">the plugin never stops it.</tspan></text>
+  </g>
+  <g transform="translate(783 146)">
+    <rect width="352" height="445" rx="14" class="panel"/><path d="M16 55H336M16 313H336" class="rule"/>
+    <rect x="16" y="14" width="30" height="30" rx="9" class="tile"/><g transform="translate(22 20) scale(.75)" class="icon" aria-hidden="true"><path d="M15.5 7.5l3 3L22 7l-3-3M11.5 12.5l4-4"/><circle cx="8" cy="16" r="5"/></g><text x="58" y="35" font-size="16" class="strong">Remote &amp; approval</text><rect x="252" y="16" width="84" height="26" rx="13" class="chip"/><text x="294" y="33.5" text-anchor="middle" class="teal">4 values</text>
+    <text x="16" y="81" font-size="13" class="mono strong">allowRemoteEmbedding</text><text x="336" y="81" text-anchor="end" class="teal">false</text><text x="16" y="101" class="copy">Off by default; <tspan x="16" y="118">only the three packaged qwen models</tspan></text>
+    <text x="16" y="138" font-size="13" class="mono strong">remoteEmbeddingEndpoint</text><text x="336" y="138" text-anchor="end" class="teal">empty</text><text x="16" y="158" class="copy">Passed to zg as ZVEC_GREP_ENDPOINT when set</text>
+    <text x="16" y="195" font-size="13" class="mono strong">remoteEmbeddingApiKeyFrom</text><text x="336" y="195" text-anchor="end" class="teal">empty</text><text x="16" y="215" class="copy">Stores the env var name, never the secret</text>
+    <text x="16" y="252" font-size="13" class="mono strong">requireApprovalForExplicitRoot</text><text x="336" y="252" text-anchor="end" class="teal">false</text><text x="16" y="272" class="copy">One official ask for an explicit root; <tspan x="16" y="289">adds a pass only</tspan></text>
+    <text x="16" y="341" class="muted">The credential is forwarded in the child env; <tspan x="16" y="359">argv never sees endpoint or secret.</tspan> <tspan x="16" y="389">Approval never widens the root check;</tspan> <tspan x="16" y="407">the never preset and subagents deny.</tspan></text>
+  </g>
+  <rect x="45" y="607" width="1090" height="52" rx="14" class="panel"/><text x="61" y="628" font-size="13" class="copy">Priority: card runtime value &gt; row config: &gt; schema default; <tspan x="61" y="646">deployment-only values have no card layer, row config: &gt; schema default.</tspan></text>
+  <text x="590" y="692" text-anchor="middle" font-size="13" class="muted">None of the eleven is on the card; restart after a change. Remote embedding is off by default; root approval only adds a confirmation.</text>
+</svg>

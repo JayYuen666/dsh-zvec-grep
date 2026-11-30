@@ -8,8 +8,8 @@
 // 页面（见 client-entry.ts 的 apply）。
 // 带变量的整行写成 `{name}` 模板（官方 Translate 的插值），片段仍在本表内。
 // lib/card-logic.ts 用到的那几个键在 CardTextKey 里收窄（lib 不反向 import src）。
-import type { TranslateNS as OfficialTranslateNS } from "@deepseek-ai/dsh-client-ui-slots";
-import type { MessagesCatalog } from "@jayyuen66/dsh-plugin-shared/lib/locale";
+import type { TranslateNS as OfficialTranslateNS } from "@deepseek-ai/dsh-client-ui-slots/client";
+import type { MessagesCatalog } from "@jayyuen66/dsh-plugin-shared/client";
 
 /** 本包设置卡产出的全部界面文案。 */
 export interface UiMessages {
@@ -143,7 +143,7 @@ export interface UiMessages {
 
 /**
  * 本包的文案命名空间 merge 进官方的 `LocaleNamespaceMap`（installed
- * `dsh-client-ui-slots/lib/types/index.d.ts`：「Dictionary owners extend via
+ * `dsh-client-ui-slots/lib/types/client/index.d.ts`：「Dictionary owners extend via
  * declaration merging (exactly like {@link SlotMap} …)；the key is the namespace string,
  * the value is the union of its dictionary keys」）。这一步是**必需**而不是美化：不 merge
  * 时官方 `LocaleRuntime.register` / `bind` 只有那条**未类型化**重载可用
@@ -159,7 +159,7 @@ export interface UiMessages {
  * 钉住「只声明这一行裸 id」，并断言注册进官方 locale 的 ns 与 `configForms.get()` 的入参
  * 都是它，故表键、`NS`、patch 文件三者任一分叉都会在测试里红，不需要在此处再抄一份。
  */
-declare module "@deepseek-ai/dsh-client-ui-slots" {
+declare module "@deepseek-ai/dsh-client-ui-slots/client" {
   interface LocaleNamespaceMap {
     /** 本包设置卡的全部界面文案键。 */
     "zvec-grep": keyof UiMessages;
@@ -179,7 +179,7 @@ export type LocaleNs = typeof LOCALE_NS_KEY;
 
 /**
  * 卡片取文案的函数形状：官方 `TranslateNS<N>`（installed `dsh-client-ui-slots/lib/types/
- * index.d.ts` `= Translate<LocaleKeysOf<N>>`，而 `Translate<K> = (key: K, params?) =>
+ * client/index.d.ts` `= Translate<LocaleKeysOf<N>>`，而 `Translate<K> = (key: K, params?) =>
  * string`）——键集就是上面 merge 的 `keyof UiMessages`（并上官方 `common` 命名空间的共享
  * 词表：`LocaleKeysOf` 就是这么定义的，官方查找链在自有命名空间 miss 后确实会去问
  * common，故这不是本包「多出来的键」），函数类型完全归官方，本地不再抄签名。

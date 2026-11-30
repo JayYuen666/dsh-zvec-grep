@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" id="dsh-zg-settings" width="1180" height="720" viewBox="0 0 1180 720" preserveAspectRatio="xMidYMid meet"
+     role="img" aria-labelledby="dsh-zg-settings-title" aria-describedby="dsh-zg-settings-desc" xml:lang="en" font-family="Inter, system-ui, 'Segoe UI', Arial, 'Liberation Sans', sans-serif">
+  <title id="dsh-zg-settings-title">DSH plugin · Settings card: seven fields, three retrieval gates</title>
+  <desc id="dsh-zg-settings-desc">The zvec-grep settings card has seven fields: three retrieval defaults, three search-first fields and one transport field. Values are read on the next call; changing defaultEmbedding requires a rebuild.</desc>
+  <defs>
+    <linearGradient id="dsh-zg-settings-bg" x2="100%" y2="100%"><stop offset="0" stop-color="#0a1414"/><stop offset="1" stop-color="#080f10"/></linearGradient>
+    <linearGradient id="dsh-zg-settings-accent"><stop offset="0" stop-color="#2dd4bf"/><stop offset="1" stop-color="#60a5fa"/></linearGradient>
+    <linearGradient id="dsh-zg-settings-stripe"><stop offset="0" stop-color="#2dd4bf" stop-opacity=".55"/><stop offset=".5" stop-color="#60a5fa" stop-opacity=".55"/><stop offset="1" stop-color="#2dd4bf" stop-opacity=".55"/></linearGradient>
+    <linearGradient id="dsh-zg-settings-chip"><stop offset="0" stop-color="#2dd4bf" stop-opacity=".16"/><stop offset="1" stop-color="#60a5fa" stop-opacity=".10"/></linearGradient>
+    <linearGradient id="dsh-zg-settings-tile" x2="100%" y2="100%"><stop offset="0" stop-color="#2dd4bf" stop-opacity=".20"/><stop offset="1" stop-color="#149488" stop-opacity=".24"/></linearGradient>
+    <radialGradient id="dsh-zg-settings-glow-a" gradientUnits="userSpaceOnUse" cx="1014.8" cy="0" r="330"><stop offset="0" stop-color="#2dd4bf" stop-opacity=".22"/><stop offset="1" stop-color="#2dd4bf" stop-opacity="0"/></radialGradient>
+    <radialGradient id="dsh-zg-settings-glow-b" gradientUnits="userSpaceOnUse" cx="0" cy="720" r="300"><stop offset="0" stop-color="#60a5fa" stop-opacity=".14"/><stop offset="1" stop-color="#60a5fa" stop-opacity="0"/></radialGradient>
+    <pattern id="dsh-zg-settings-grid" width="34" height="34" patternUnits="userSpaceOnUse"><path d="M.5 34V.5H34" fill="none" stroke="#fff" stroke-opacity=".05"/></pattern>
+  </defs>
+  <style>
+    #dsh-zg-settings .strong { fill:#f2f5fb; font-weight:700; }
+    #dsh-zg-settings .copy { fill:#d6deec; fill-opacity:.82; font-size:13px; } #dsh-zg-settings .muted { fill:#94a0b6; fill-opacity:.85; }
+    #dsh-zg-settings .mono { font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; }
+    #dsh-zg-settings .teal, #dsh-zg-settings .value { fill:#2dd4bf; font-weight:700; } #dsh-zg-settings .value { font-size:13px; text-anchor:end; }
+    #dsh-zg-settings .panel { fill:#fff; fill-opacity:.045; stroke:#fff; stroke-opacity:.10; } #dsh-zg-settings .rule { fill:none; stroke:#fff; stroke-opacity:.10; }
+    #dsh-zg-settings .chip { fill:url(#dsh-zg-settings-chip); stroke:#2dd4bf; stroke-opacity:.4; } #dsh-zg-settings .tile { fill:url(#dsh-zg-settings-tile); stroke:#2dd4bf; stroke-opacity:.28; }
+    #dsh-zg-settings .icon { fill:none; stroke:#2dd4bf; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+  </style>
+  <g aria-hidden="true">
+    <rect width="1180" height="720" fill="url(#dsh-zg-settings-bg)"/><rect width="1180" height="720" fill="url(#dsh-zg-settings-glow-a)"/><rect width="1180" height="720" fill="url(#dsh-zg-settings-glow-b)"/>
+    <rect width="1180" height="720" fill="url(#dsh-zg-settings-grid)"/><rect width="1180" height="3" fill="url(#dsh-zg-settings-stripe)" opacity=".9"/>
+    <rect x="48" y="142" width="714" height="506" rx="18" class="panel"/><rect x="782" y="142" width="350" height="506" rx="18" class="panel"/>
+    <path d="M70 200.5H740 M70 364.5H740 M70 547.5H740 M804 200.5H1110 M804 285.5H1110 M804 368.5H1110 M804 451.5H1110 M48 668.5H1132" class="rule"/>
+  </g>
+  <text x="48" y="46" font-size="13" font-weight="700" fill="url(#dsh-zg-settings-accent)">DSH PLUGIN · SETTINGS CARD</text>
+  <text x="48" y="86" font-size="34" class="strong">Seven fields, three retrieval gates</text>
+  <text x="48" y="117" font-size="15" class="muted">The card is the reference; eleven deployment values stay off-card and need a restart.</text>
+  <rect x="928" y="52" width="140" height="32" rx="16" class="chip"/><circle cx="950" cy="68" r="3.5" fill="#2dd4bf"/><text x="962" y="72.5" font-size="13" class="teal">7 fields · live</text>
+  <rect x="1084" y="44" width="48" height="48" rx="14" class="tile"/><path d="M4 21v-7m0-4V3 M12 21v-9m0-4V3 M20 21v-5m0-4V3 M1 14h6 M9 8h6 M17 16h6" transform="translate(1096 56)" class="icon"/>
+  <rect x="70" y="157" width="34" height="34" rx="10" class="tile"/><g transform="translate(75 162)" class="icon"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.3-4.3"/></g>
+  <text x="116" y="180" font-size="18" class="strong">Seven fields on the card</text><rect x="646" y="161" width="94" height="26" rx="13" class="chip"/><text x="693" y="178" text-anchor="middle" font-size="12" class="teal">3 groups</text>
+  <text x="70" y="228" font-size="15" class="strong">Retrieval defaults</text><rect x="658" y="211" width="82" height="24" rx="12" class="chip"/><text x="699" y="227" text-anchor="middle" font-size="12" class="teal">3 fields</text>
+  <text x="70" y="258" font-size="14" class="mono strong">defaultEmbedding</text><text x="740" y="258" class="value">local/qwen3-embedding-0.6b</text>
+  <text x="70" y="277" class="copy">One model for index and search; Rebuild after a change</text>
+  <text x="70" y="302" font-size="14" class="mono strong">defaultLimit</text><text x="740" y="302" class="value">10 · 1–50</text>
+  <text x="70" y="321" class="copy">Hits per group when <tspan class="mono">limit</tspan> is omitted</text>
+  <text x="70" y="346" font-size="14" class="mono strong">hfEndpoint</text><text x="740" y="346" class="value">https://modelscope.cn/models</text>
+  <text x="70" y="391" font-size="15" class="strong">search-first gate</text><rect x="658" y="374" width="82" height="24" rx="12" class="chip"/><text x="699" y="390" text-anchor="middle" font-size="12" class="teal">3 fields</text>
+  <text x="70" y="421" font-size="14" class="mono strong">enforceSearchFirst</text><text x="740" y="421" class="value">on</text>
+  <text x="70" y="440" class="copy">Indexed roots must pass <tspan class="mono">zg_search</tspan> before grep / rg</text>
+  <text x="70" y="465" font-size="14" class="mono strong">grepBudgetPerSearch</text><text x="740" y="465" class="value">3 · 1–20</text>
+  <text x="70" y="484" class="copy">Each successful indexed search issues 3 greps</text>
+  <text x="70" y="509" font-size="14" class="mono strong">unlockWindowMin</text><text x="740" y="509" class="value">10 min · 1–240</text>
+  <text x="70" y="528" class="copy">Quota expiry is checked when it is spent</text>
+  <text x="70" y="574" font-size="15" class="strong">Transport</text><rect x="658" y="557" width="82" height="24" rx="12" class="chip"/><text x="699" y="573" text-anchor="middle" font-size="12" class="teal">1 field</text>
+  <text x="70" y="604" font-size="14" class="mono strong">transport</text><text x="740" y="604" class="value">auto · auto | cli | mcp</text>
+  <text x="70" y="623" class="copy">auto: MCP when the daemon is ready, else CLI; mcp starts it when absent</text>
+  <rect x="804" y="157" width="34" height="34" rx="10" class="tile"/><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8 M21 3v5h-5 M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16 M8 16H3v5" transform="translate(809 162)" class="icon"/>
+  <text x="850" y="180" font-size="18" class="strong">Read it this way</text><rect x="1046" y="161" width="64" height="26" rx="13" class="chip"/><text x="1078" y="178" text-anchor="middle" font-size="12" class="teal">live</text>
+  <text x="804" y="228" font-size="15" class="strong">Read on the next call</text>
+  <text x="804" y="251" class="copy">All seven fields are volatile; <tspan x="804" dy="19">save and the next call sees it.</tspan></text>
+  <text x="804" y="311" font-size="15" class="strong">Embedding change needs Rebuild</text>
+  <text x="804" y="334" class="copy">Search uses the model recorded in <tspan x="804" dy="19">the index; rebuild after changing it.</tspan></text>
+  <text x="804" y="394" font-size="15" class="strong">Rebuild is an action</text>
+  <text x="804" y="417" class="copy">Not a preference; roots come from <tspan x="804" dy="19">the daemon whitelist, one lock per root.</tspan></text>
+  <text x="804" y="477" font-size="15" class="strong">Eleven off-card values</text>
+  <text x="804" y="500" class="copy">Timeouts, buffers, endpoint, remote <tspan x="804" dy="19">embedding and root approval live in </tspan><tspan x="804" dy="19">config: and need a restart.</tspan></text>
+  <path d="M805 572v48" fill="none" stroke="#2dd4bf" stroke-opacity=".4" stroke-width="2" stroke-linecap="round"/><text x="818" y="589" font-size="13" class="muted">Seven fields tune retrieval only; <tspan x="818" dy="19">the deployment boundary is next.</tspan></text>
+  <text x="590" y="694" text-anchor="middle" font-size="13" class="muted">Settings are read on the next call; Rebuild is an action, and an embedding change requires it.</text>
+</svg>

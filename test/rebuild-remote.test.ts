@@ -26,7 +26,7 @@ import type { ZgDeployConfig } from "../lib/zg-config.ts";
 import type { RebuildRegistry } from "../lib/rebuild-state.ts";
 import { REBUILD_REMOTE_NAMESPACE } from "../lib/rebuild-shape.ts";
 import { REBUILD_DESCRIPTORS, createRebuildReader } from "../src/rebuild-reader.ts";
-import type { RemoteHost } from "../src/rebuild-reader.ts";
+import type { RemoteHost } from "@jayyuen66/dsh-plugin-shared/client";
 import { MESSAGES } from "../lib/messages.ts";
 
 /** 本包重建作业的命令形状（0.3.0 旗标形态）：多处用例共用，避免同一字面量散落。 */

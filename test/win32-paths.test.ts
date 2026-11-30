@@ -56,6 +56,12 @@ describe("win32 绝对路径归一", () => {
     assert.equal(normalizeRoot("//", "win32"), BACKSLASH, "只有分隔符时落回 parse 出的根");
   });
 
+  it("盘符相对与当前盘根相对不是完整路径，归一阶段就拒绝", () => {
+    for (const bad of ["C:repo", String.raw`\repo`]) {
+      assert.throws(() => normalizeAbsolutePath(bad, zh, "win32"), /绝对路径/u, bad);
+    }
+  });
+
   it("越出盘符/共享根的 .. 抛错，不能静默钳到根", () => {
     assert.throws(
       () => normalizeAbsolutePath(String.raw`C:\..\x`, zh, "win32"),

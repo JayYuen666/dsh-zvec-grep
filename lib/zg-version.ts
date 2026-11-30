@@ -22,6 +22,8 @@
 // 「看起来正常实则查错」的失败，所以下限必须钉在 0.3.0。「本包下发的旗标被真 zg 接受」
 // 由 test/e2e/zg-cli.test.ts 的真二进制用例兜住。
 
+import { versionAtLeast as sharedVersionAtLeast } from "@jayyuen66/dsh-plugin-shared/tool";
+
 /**
  * 版本下限本体：比较用的对象是唯一事实来源，回显用的字符串由它派生——两处在编译期
  * 就不可能漂移，改下限只改这一个字面量。
@@ -79,15 +81,9 @@ export function parseZgVersion(stdout: string): ZgVersion | undefined {
   return parsed;
 }
 
-/** actual 是否 >= minimum：逐段比数值（不是比字符串，否则 `0.10.0 < 0.9.0`）。 */
+/** actual 是否 >= minimum：比较实现已收进 shared（`versionAtLeast`）；本仓保留导出名。 */
 export function versionAtLeast(actual: ZgVersion, minimum: ZgVersion): boolean {
-  if (actual.major !== minimum.major) {
-    return actual.major > minimum.major;
-  }
-  if (actual.minor !== minimum.minor) {
-    return actual.minor > minimum.minor;
-  }
-  return actual.patch >= minimum.patch;
+  return sharedVersionAtLeast(actual, minimum);
 }
 
 /**

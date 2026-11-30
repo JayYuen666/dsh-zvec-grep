@@ -11,8 +11,7 @@
 // 这张表就是 host 半的全部文案：没有渲染点的文案不建表（卡片的 <select> 只显示「引用（维度）」，
 // 那一行人读规则写在 lib/embedding-catalog.ts 的注释里）。
 
-import type { MessagesCatalog } from "@jayyuen66/dsh-plugin-shared/lib/locale";
-import { fillPlaceholders } from "@jayyuen66/dsh-plugin-shared/lib/placeholder";
+import { type MessagesCatalog, fillPlaceholders } from "@jayyuen66/dsh-plugin-shared/tool";
 
 /** 本包 host 侧产出的全部人读文案（工具描述、工具回显、guard 理由、重建读取接口的拒绝）。 */
 export interface ZvecGrepMessages {
@@ -105,6 +104,14 @@ export interface ZvecGrepMessages {
   readonly runnerFailed: string;
   /** 沙箱策略拒绝一次文件操作：`{facts}` 沙箱事实。 */
   readonly sandboxDenied: string;
+  /** 沙箱策略未随会话下发时的尾注：`{reason}` 具体原因。 */
+  readonly sandboxPolicyDegraded: string;
+  /** 降级原因：本次调用没有会话。 */
+  readonly sandboxPolicyNoSession: string;
+  /** 降级原因：宿主没有 sandboxPolicy 服务。 */
+  readonly sandboxPolicyServiceMissing: string;
+  /** 降级原因：sandboxPolicy.resolve 抛错。 */
+  readonly sandboxPolicyResolveFailed: string;
   /** 超长错误首尾各留一段：`{head}`、`{tail}`。 */
   readonly detailMiddle: string;
   /** 执行超时（--refresh wait 的代价与出路）。 */
@@ -125,7 +132,7 @@ export interface ZvecGrepMessages {
   /**
    * `transport=mcp` 档拉起守护进程失败：`{detail}`。这一档不静默回退 CLI——用户显式
    * 选了 MCP 就是显式承担了 daemon 的存在；失败要交代两条出路（手动 `zg --server on`、
-   * 或换回 auto/cli 档），以及插件重启后旧 token 失忆这种已知形态。
+   * 或换回 auto/cli 档），以及 token 文件丢失这种需要手工收尾的已知形态。
    */
   readonly daemonStartFailed: string;
   /** MCP 端点配置非法（形状与允许值）。 */
@@ -459,6 +466,11 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
     runnerFailed:
       "zg 未执行：沙箱 runner 启动失败{facts}。请检查沙箱后端配置（这与 zg 是否安装无关）。",
     sandboxDenied: "沙箱策略拒绝了一次文件操作{facts}",
+    sandboxPolicyDegraded:
+      "[zvec-grep] 沙箱策略未随会话下发（{reason}）：zg 以宿主默认策略执行，workspace-write 下工作区可能被判只读。",
+    sandboxPolicyNoSession: "本次调用没有会话",
+    sandboxPolicyServiceMissing: "宿主未提供 sandboxPolicy 服务",
+    sandboxPolicyResolveFailed: "sandboxPolicy.resolve 抛错",
     detailMiddle: "{head} …[中间省略]… {tail}",
     timeoutFailure:
       "zg 执行超时：检索默认带 --refresh wait（同步刷新既有索引），大型工作区可能耗时过长。" +
@@ -813,6 +825,11 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
       "zg never ran: the sandbox runner failed to start{facts}. Check the sandbox backend " +
       "configuration (this is unrelated to whether zg is installed).",
     sandboxDenied: "the sandbox policy denied a file operation{facts}",
+    sandboxPolicyDegraded:
+      "[zvec-grep] the sandbox policy was not resolved for this session ({reason}): zg runs under the host default policy, so workspace-write may treat the workspace as read-only.",
+    sandboxPolicyNoSession: "this call has no session",
+    sandboxPolicyServiceMissing: "the host exposes no sandboxPolicy service",
+    sandboxPolicyResolveFailed: "sandboxPolicy.resolve threw",
     detailMiddle: "{head} …[middle omitted]… {tail}",
     timeoutFailure:
       "zg timed out: search defaults to --refresh wait (it refreshes the existing index " +
@@ -1057,7 +1074,7 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
 /**
  * `{name}` 占位符插值（与官方 locale 的 Translate 参数语义同源）。
  *
- * 实现已收进 shared 的 `@jayyuen66/dsh-plugin-shared/lib/placeholder`。本包此前缺键即替空串，
+ * 实现已收进 shared 的 `@jayyuen66/dsh-plugin-shared/tool`。本包此前缺键即替空串，
  * 现在统一成「缺值保留原文」：写错占位符时原样留着的 `{xxx}` 一眼可见，比一句悄悄塌掉的
  * 文案好排障。`null` 仍照实渲染成 `"null"`（`exitCode` 这类字段的正常取值）。
  * @param template - 字典里的模板。

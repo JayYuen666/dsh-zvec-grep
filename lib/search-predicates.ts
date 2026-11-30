@@ -17,13 +17,8 @@
 import path from "node:path";
 import { normalizeAbsolutePath } from "./cli.ts";
 import type { ZvecGrepMessages } from "./messages.ts";
-import { BACKSLASH } from "./platform.ts";
+import { BACKSLASH, stripTrailingSlashes, stripTrailingSeparators } from "./platform.ts";
 import type { PathPlatform } from "./platform.ts";
-
-/** 根目录末尾斜杠（POSIX）。 */
-const TRAILING_SLASHES = /\/+$/u;
-/** win32 根目录末尾分隔符（盘符根 `C:\` 与 UNC 根自身保留）。 */
-const WIN32_TRAILING_SEPARATORS = /[\\/]+$/u;
 
 const GREP_COMMAND_NAMES = new Set(["grep", "egrep", "fgrep", "rg"]);
 /** 含这些旗标的命令会立即打印并退出（--help/--version/-V），不产生检索。 */
@@ -696,10 +691,10 @@ export function normalizeRoot(root: string, platform: PathPlatform = "posix"): s
     if (converted === parsedRoot) {
       return parsedRoot;
     }
-    const trimmed = converted.replace(WIN32_TRAILING_SEPARATORS, "");
+    const trimmed = stripTrailingSeparators(converted);
     return trimmed.length > 0 ? trimmed : parsedRoot;
   }
-  const trimmed = root.replace(TRAILING_SLASHES, "");
+  const trimmed = stripTrailingSlashes(root);
   return trimmed.length > 0 ? trimmed : "/";
 }
 

@@ -278,10 +278,13 @@ function assertBareCutBites(cut: string): void {
 
 interface MockExec {
   signal?: AbortSignal;
-  // header 的形状与官方 SessionHeader 对齐到本包真读的那两位：cwd（会话工作区）与
-  // parentSession（子代理挂在谁下面，配额按根会话分片要用）。
+  // header 的形状与官方 SessionHeader 对齐到本包真读的那三位：cwd（会话工作区）、
+  // parentSession（来源）与 origin（唯一分类依据；只有 subagent 才共享委派树配额）。
   agent?: {
-    session?: { id?: unknown; header?: { cwd?: unknown; parentSession?: unknown } };
+    session?: {
+      id?: unknown;
+      header?: { cwd?: unknown; parentSession?: unknown; origin?: unknown };
+    };
   } | null;
 }
 
@@ -381,6 +384,8 @@ interface ResolveRequest {
   timeoutMs?: number;
   stdoutMaxBytes?: number;
   onExpiry?: string;
+  /** 官方 `ShellExecRequest.sandboxPolicy`：zvec 必须把会话策略原样带过去。 */
+  sandboxPolicy?: unknown;
   env?: Record<string, string>;
 }
 
@@ -454,6 +459,8 @@ interface MockCtx {
   jobIds: string[];
   /** 官方会话存储的活会话表：`id -> 它的父会话 id`（无父不出现在表里）。 */
   sessionLinks: Record<string, string>;
+  /** 会话分类（与 sessionLinks 同键）：只有 subagent 才沿 parentSession 共享配额。 */
+  sessionOrigins: Record<string, string>;
   /** true ⇒ ctx.get("sessions") 交不出会话存储（宿主没装 dsh-session 的那一档）。 */
   noSessions: boolean;
   shell: ShellMock;
@@ -801,7 +808,13 @@ function makeCtx(): MockCtx {
     },
   };
   const ctx: MockCtx = {
-    services: {},
+    services: {
+      // 宿主常态：sandbox-policy 服务在。默认给一份能解析的策略，免得每条结果都挂
+      // 「策略未下发」尾注；要验降级三档的用例各自删掉或替换这一位。
+      sandboxPolicy: {
+        resolve: () => ({ mode: "danger-full-access", workspaceRoot: "/tmp" }),
+      },
+    },
     // 复刻 cordis 装载期的结果：volatile 字段的活值 = Config schema 的逐字段默认。
     // 用例要改设置就改这张表（引用现读，等价于用户在设置卡上写了一次）。
     settingsValue: schemaDefaults(),
@@ -818,6 +831,7 @@ function makeCtx(): MockCtx {
     jobs: withJobIdSink(makeJobRegistry(), jobIds),
     jobIds,
     sessionLinks: {},
+    sessionOrigins: {},
     noSessions: false,
     shell,
     settings: {
@@ -887,7 +901,12 @@ function makeCtx(): MockCtx {
               list: () =>
                 Object.entries(ctx.sessionLinks).map(([id, parent]) => ({
                   id,
-                  header: { parentSession: parent },
+                  header: {
+                    parentSession: parent,
+                    ...(ctx.sessionOrigins[id] === undefined
+                      ? {}
+                      : { origin: ctx.sessionOrigins[id] }),
+                  },
                 })),
             };
       }
@@ -2882,7 +2901,9 @@ describe("zg_index / zg_status 执行", () => {
       // 关键：命令行（= 作业 label、卡片回显、ps 进程表）里不得有端点或密钥。
       const command = String(call?.command);
       assert.ok(!command.includes(FAKE_KEY), "argv 里不得出现凭据");
-      assert.ok(!command.includes("api.example.com"), "argv 里不得出现端点");
+      // 反向断言而非清洗：被测性质正是「端点串在 argv 的任何位置都不出现」。
+      // 用模式匹配而非子串包含，避免把测试断言写成 URL 子串判据（CodeQL 会把它读成不完整的清洗）。
+      assert.doesNotMatch(command, /api\.example\.com/u, "argv 里不得出现端点");
       assert.ok(!command.includes("--api-key"), "本包不构造 --api-key");
       assert.ok(!command.includes("--endpoint"), "本包不构造 --endpoint");
     } finally {
@@ -3001,6 +3022,183 @@ describe("zg_index / zg_status 执行", () => {
     assert.ok(typeof ctx.shell.resolveCalls[0].timeoutMs === "number", "前台请求必须带 timeoutMs");
     await toolOf(ctx, "zg_status").execute({}, execOf(root));
     assert.equal(ctx.shell.resolveCalls[1]?.workdir, root);
+  });
+
+  it("zg_status 把会话解析出的 sandboxPolicy 交给 shell，而不是无会话默认", async () => {
+    const ctx = makeCtx();
+    applyTo(ctx);
+    const seen: { session?: { id?: string } }[] = [];
+    const policy = { mode: "workspace-write" as const, workspaceRoot: root };
+    ctx.services["sandboxPolicy"] = {
+      resolve(request: { session?: { id?: string } } = {}) {
+        seen.push(request);
+        return policy;
+      },
+    };
+    ctx.shell.runResults.push(okRun("STATUS"));
+    await toolOf(ctx, "zg_status").execute({ root }, execOf(root));
+    // 传的是**会话对象**，不是 `{}`：无会话默认策略的 workspaceRoot 是部署目录，
+    // 正是 wukil 那次 `.zvec-grep/locks/write-intent` 被 workspace-write 拒掉的根因。
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0]?.session?.id, "sess-1");
+    assert.equal(ctx.shell.resolveCalls[0]?.sandboxPolicy, policy);
+  });
+});
+
+function policyOf(root: string): {
+  mode: typeof SANDBOX_WORKSPACE_WRITE;
+  workspaceRoot: string;
+} {
+  return { mode: SANDBOX_WORKSPACE_WRITE, workspaceRoot: root };
+}
+
+function trackPolicy(
+  ctx: MockCtx,
+  root: string,
+): { policy: ReturnType<typeof policyOf>; seen: { session?: { id?: string } }[] } {
+  const policy = policyOf(root);
+  const seen: { session?: { id?: string } }[] = [];
+  ctx.services["sandboxPolicy"] = {
+    resolve(request: { session?: { id?: string } } = {}) {
+      seen.push(request);
+      return policy;
+    },
+  };
+  return { policy, seen };
+}
+
+// ── 沙箱策略随会话下发（issue #4）──
+//
+// 插件自己 spawn 的 zg 不经过模型侧 bash；不显式带 sandboxPolicy 时，宿主回落到无会话
+// 默认策略（workspace-write 的 root 是部署目录），会话工作区里的 `.zvec-grep/locks`
+// 会被判只读。三条前台工具与模型侧后台索引都必须带**会话**解析出的策略；服务缺席 /
+// 无会话 / resolve 抛错三档一律不带字段、不抛错，降级事实写进结果尾注。
+describe("沙箱策略随会话下发", () => {
+  it("zg_search 把会话解析出的 sandboxPolicy 交给 shell", async () => {
+    const root = ws("sb-search");
+    const ctx = makeCtx();
+    applyTo(ctx);
+    const { policy, seen } = trackPolicy(ctx, root);
+    ctx.shell.runResults.push(okRun("RESULT"));
+    await toolOf(ctx, "zg_search").execute({ root, query: "hi" }, execOf(root));
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0]?.session?.id, "sess-1");
+    assert.equal(ctx.shell.resolveCalls[0]?.sandboxPolicy, policy);
+  });
+
+  it("zg_index 前台同样带会话策略", async () => {
+    const root = ws("sb-index");
+    const ctx = makeCtx();
+    applyTo(ctx);
+    const { policy, seen } = trackPolicy(ctx, root);
+    ctx.shell.runResults.push(okRun("OK"));
+    await toolOf(ctx, "zg_index").execute({ root, confirm: true }, execOf(root));
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0]?.session?.id, "sess-1");
+    assert.equal(ctx.shell.resolveCalls[0]?.sandboxPolicy, policy);
+  });
+
+  it("模型侧后台索引同样带会话策略", async () => {
+    const root = bareWs("sb-bg");
+    const ctx = makeCtx();
+    applyTo(ctx);
+    const { policy, seen } = trackPolicy(ctx, root);
+    await toolOf(ctx, "zg_index").execute({ root, confirm: true, background: true }, execOf(root));
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0]?.session?.id, "sess-1");
+    assert.equal(ctx.shell.resolveCalls[0]?.sandboxPolicy, policy);
+    assert.equal(ctx.shell.resolveCalls[0].onExpiry, "none");
+  });
+
+  it("没有会话：不带字段、不抛错，结果尾注点名原因", async () => {
+    const root = ws("sb-nosession");
+    const ctx = makeCtx();
+    applyTo(ctx);
+    let calls = 0;
+    ctx.services["sandboxPolicy"] = {
+      resolve() {
+        calls += 1;
+        return policyOf(root);
+      },
+    };
+    ctx.shell.runResults.push(okRun("STATUS"), okRun("STATUS"));
+    // 第一次带会话：root 过授权并登记进白名单（无会话时授权只剩这条白名单可用）。
+    await toolOf(ctx, "zg_status").execute({ root }, execOf(root));
+    const before = calls;
+    const out = (await toolOf(ctx, "zg_status").execute({ root }, execOf())) as { text: string };
+    assert.equal(calls, before, "没有会话时不该向服务要无会话默认值");
+    assert.equal(ctx.shell.resolveCalls[1]?.sandboxPolicy, undefined);
+    assert.ok(
+      out.text.includes(
+        fill(MESSAGES.zh.sandboxPolicyDegraded, {
+          reason: MESSAGES.zh.sandboxPolicyNoSession,
+        }),
+      ),
+      out.text,
+    );
+  });
+
+  it("宿主没有 sandboxPolicy：不带字段、不抛错，尾注点名服务缺席", async () => {
+    const root = ws("sb-missing");
+    const ctx = makeCtx();
+    applyTo(ctx);
+    delete ctx.services["sandboxPolicy"];
+    ctx.shell.runResults.push(okRun("STATUS"));
+    const out = (await toolOf(ctx, "zg_status").execute({ root }, execOf(root))) as {
+      text: string;
+    };
+    assert.equal(ctx.shell.resolveCalls[0]?.sandboxPolicy, undefined);
+    assert.ok(
+      out.text.includes(
+        fill(MESSAGES.zh.sandboxPolicyDegraded, {
+          reason: MESSAGES.zh.sandboxPolicyServiceMissing,
+        }),
+      ),
+      out.text,
+    );
+  });
+
+  it("resolve 抛错：降级而不是把工具打成失败，尾注点名 resolve", async () => {
+    const root = ws("sb-throw");
+    const ctx = makeCtx();
+    applyTo(ctx);
+    ctx.services["sandboxPolicy"] = {
+      resolve() {
+        throw new Error("the Session working directory must be absolute");
+      },
+    };
+    ctx.shell.runResults.push(okRun("STATUS"));
+    const out = (await toolOf(ctx, "zg_status").execute({ root }, execOf(root))) as {
+      text: string;
+    };
+    assert.equal(ctx.shell.resolveCalls[0]?.sandboxPolicy, undefined);
+    assert.ok(
+      out.text.includes(
+        fill(MESSAGES.zh.sandboxPolicyDegraded, {
+          reason: MESSAGES.zh.sandboxPolicyResolveFailed,
+        }),
+      ),
+      out.text,
+    );
+  });
+
+  it("后台索引在策略缺席时也把降级写进结果尾注", async () => {
+    const root = bareWs("sb-bg-note");
+    const ctx = makeCtx();
+    applyTo(ctx);
+    delete ctx.services["sandboxPolicy"];
+    const out = (await toolOf(ctx, "zg_index").execute(
+      { root, confirm: true, background: true },
+      execOf(root),
+    )) as { text: string };
+    assert.equal(ctx.shell.resolveCalls[0]?.sandboxPolicy, undefined);
+    assert.ok(
+      out.text.includes(
+        fill(MESSAGES.zh.sandboxPolicyDegraded, {
+          reason: MESSAGES.zh.sandboxPolicyServiceMissing,
+        }),
+      ),
+    );
   });
 });
 
@@ -4186,6 +4384,36 @@ describe("hitSummary", () => {
     assert.equal(out, fill(zh.hitSummary, { unique: 1, limit: 10, truncated: "" }));
   });
 
+  it("score= 装饰前的整段空白都剥掉；畸形分值原样保留", () => {
+    const decorated = hitSummary(
+      [
+        "  #1 title\u00A0\u00A0score=-1.25",
+        "  #1 title\u3000score=2.5",
+        "  #1 title\uFEFFscore=3.5",
+      ].join("\n"),
+      10,
+      false,
+      zh,
+    );
+    assert.equal(decorated, fill(zh.hitSummary, { unique: 1, limit: 10, truncated: "" }));
+
+    const malformed = hitSummary(
+      [
+        "  #1 title score=x",
+        "  #1 title score=1x",
+        "  #1 titlescore=1",
+        "  #1 title score=-",
+        "  #1 distinct score=123",
+        "  #1 title score=1.",
+        "  #1 title score=1.0",
+      ].join("\n"),
+      10,
+      false,
+      zh,
+    );
+    assert.equal(malformed, fill(zh.hitSummary, { unique: 7, limit: 10, truncated: "" }));
+  });
+
   it("preview 的源码行、标题行、score/trace 独立行都不误判成命中条目", () => {
     const out = hitSummary(
       [
@@ -4776,8 +5004,8 @@ describe("host 侧文案双语", () => {
 //
 // 为什么单独要这一条：0.1.7 的命名空间与可编辑字段都是**从 schema 反推**的，
 // 漏写一个 `.volatile()` 不会报错，只会让那一项从设置卡上**静默消失**（宿主的
-// describe 只投影 volatileForm 的结果）；全漏则整条被跳过（settings/index.ts:308-309）、
-// 写入抛 `has no volatile fields`（:386）。这类退化在本包其它用例里全绿（读侧照用
+// describe 只投影 volatileForm 的结果）；全漏则整条被跳过、
+// 写入抛 `has no volatile fields`。这类退化在本包其它用例里全绿（读侧照用
 // schema 默认值），只有拿宿主同一个判据回头看 schema 才拦得住。
 //
 // ⚠ 它能拦住：字段级 volatile 漏标/多标、字段名漂移、条目 id 与 schema 不同源。
@@ -4903,13 +5131,22 @@ function grepVerdict(
   cwd: string,
   id: string,
   parent?: string,
-  command = "grep foo",
+  options: { command?: string; origin?: "subagent" | "side" | "ordinary" } = {},
 ): string | undefined {
+  const command = options.command ?? "grep foo";
+  const origin = options.origin ?? (parent === undefined ? "ordinary" : "subagent");
   return guardOf(ctx)({
     name: "bash",
     arguments: { command },
     agent: {
-      session: { id, header: { cwd, ...(parent === undefined ? {} : { parentSession: parent }) } },
+      session: {
+        id,
+        header: {
+          cwd,
+          ...(parent === undefined ? {} : { parentSession: parent }),
+          ...(origin === "ordinary" ? {} : { origin }),
+        },
+      },
     },
   });
 }
@@ -5084,7 +5321,9 @@ describe("宿主没有会话存储时的降级", () => {
     const verdict = guardOf(ctx)({
       name: "bash",
       arguments: { command: "grep foo" },
-      agent: { session: { id: "child", header: { cwd: root, parentSession: "main" } } },
+      agent: {
+        session: { id: "child", header: { cwd: root, parentSession: "main", origin: "subagent" } },
+      },
     });
     assert.equal(verdict, undefined, "一跳之内仍能对上主代理的额度");
   });
@@ -5452,6 +5691,7 @@ describe("子代理共享检索解锁", () => {
     const root = ws("deleg");
     // child -> main（子代理会话挂在主会话下）
     ctx.sessionLinks = { child: "main" };
+    ctx.sessionOrigins = { child: "subagent" };
     ctx.shell.runResults.push(okRun("HITS"));
     await toolOf(ctx, "zg_search").execute({ root, query: "x" }, execOf(root, "main"));
     assert.equal(
@@ -5461,11 +5701,32 @@ describe("子代理共享检索解锁", () => {
     );
   });
 
+  it("side 与普通 fork 各用自身键，不并入源会话的检索额度", async () => {
+    const ctx = makeCtx();
+    applyTo(ctx);
+    const root = ws("deleg");
+    ctx.sessionLinks = { side: "main", fork: "main" };
+    ctx.sessionOrigins = { side: "side" };
+    ctx.shell.runResults.push(okRun("HITS"));
+    await toolOf(ctx, "zg_search").execute({ root, query: "x" }, execOf(root, "main"));
+    assert.notEqual(
+      grepVerdict(ctx, root, "side", "main", { command: "grep foo", origin: "side" }),
+      undefined,
+      "side 的 parentSession 只是来源，不得继承主会话额度",
+    );
+    assert.notEqual(
+      grepVerdict(ctx, root, "fork", "main", { command: "grep foo", origin: "ordinary" }),
+      undefined,
+      "普通 fork 同样用自身键",
+    );
+  });
+
   it("额度在整棵树上一起扣，不是每个子代理各得一份", async () => {
     const ctx = makeCtx();
     applyTo(ctx);
     const root = ws("deleg");
     ctx.sessionLinks = SIBLING_TREE;
+    ctx.sessionOrigins = { kidA: "subagent", kidB: "subagent", mid: "subagent" };
     ctx.shell.runResults.push(okRun("HITS"));
     await toolOf(ctx, "zg_search").execute({ root, query: "x" }, execOf(root, ROOT_SESSION));
     // 默认额度 3：三个身份（两个兄弟子代理 + 它们的父）连用三次，第四次该被拦。
@@ -5480,6 +5741,7 @@ describe("子代理共享检索解锁", () => {
     applyTo(ctx);
     const root = ws("deleg");
     ctx.sessionLinks = { childA: "mainA", childB: "mainB" };
+    ctx.sessionOrigins = { childA: "subagent", childB: "subagent" };
     ctx.shell.runResults.push(okRun("HITS"));
     await toolOf(ctx, "zg_search").execute({ root, query: "x" }, execOf(root, "mainA"));
     assert.equal(grepVerdict(ctx, root, "childA", "mainA"), undefined);
@@ -5491,6 +5753,7 @@ describe("子代理共享检索解锁", () => {
     applyTo(ctx);
     const root = ws("deleg");
     ctx.sessionLinks = { child: "main" };
+    ctx.sessionOrigins = { child: "subagent" };
     ctx.shell.runResults.push(okRun("RESULT"));
     await toolOf(ctx, "zg_search").execute({ root, query: "x", rg: true }, execOf(root, "main"));
     assert.notEqual(grepVerdict(ctx, root, "child", "main"), undefined);
@@ -7462,8 +7725,7 @@ describe("传输判定与 MCP lane", () => {
     vi.unstubAllGlobals();
 
     // device 在 MCP lane 被拒：daemon 检索面没有这一位
-    const stubs = stubDaemonFetch([]);
-    void stubs;
+    stubDaemonFetch([]);
     const ctx2 = makeCtx();
     applyTo(ctx2);
     ctx2.shell.serverReady = true;

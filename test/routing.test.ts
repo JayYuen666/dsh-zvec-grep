@@ -4,8 +4,7 @@
 // 从那里直接取用——用例逐条照旧，只是 import 跟着拆分走（断言一字未改）。
 import { describe, it } from "vitest";
 import assert from "node:assert/strict";
-import { Context } from "@deepseek-ai/cordis";
-import { createScope } from "@deepseek-ai/dsh-scope";
+import type { Context } from "@deepseek-ai/cordis";
 import {
   ROUTING_NAME,
   ROUTING_ORDER,
@@ -42,6 +41,12 @@ import { CJK_RESIDUE } from "./cjk-residue.ts";
  * 本测试直接喂字典；宿主在生产调用点传 messagesFor(MESSAGES, locale 偏好)。
  */
 const zhMessages = MESSAGES.zh;
+
+/** step 准入替身：生产只读 `declarations` 的名字面，这里按同一形状造。 */
+const toolStepWith = (...names: readonly string[]): NonNullable<GuardExecution["toolStep"]> =>
+  ({ declarations: names.map((name) => ({ name })) }) as unknown as NonNullable<
+    GuardExecution["toolStep"]
+  >;
 
 /**
  * 期望的索引库目录名：本文件把它与 `INDEX_DIR_NAME` 对撞的那条断言，以及「规则文本里
@@ -575,19 +580,13 @@ describe("searchFirstGuard", () => {
   it("步骤准入里没有 zg_search ⇒ 不强迫先调它（放行 grep）", () => {
     const { deps } = makeDeps();
     // 只有 bash 的准入：模型本步骤根本调不动 zg_search，拦下来只会把它堵死。
-    const toolSet = {
-      dispose: (): void => {
-        void 0;
-      },
-      view: () => new Map<string, never>([["bash", {} as never]]),
-    };
     assert.equal(
       searchFirstGuard(
         {
           name: "bash",
           arguments: { command: RG_SRC },
           agent: agent("s1", INDEXED),
-          toolSet,
+          toolStep: toolStepWith("bash"),
         },
         deps,
         zhMessages,
@@ -598,60 +597,17 @@ describe("searchFirstGuard", () => {
 
   it("步骤准入里有 zg_search ⇒ 照旧拦（未解锁时）", () => {
     const { deps } = makeDeps();
-    const toolSet = {
-      dispose: (): void => {
-        void 0;
-      },
-      view: () => new Map<string, never>([["zg_search", {} as never]]),
-    };
     const reason = searchFirstGuard(
       {
         name: "bash",
         arguments: { command: RG_SRC },
         agent: agent("s1", INDEXED),
-        toolSet,
+        toolStep: toolStepWith("zg_search"),
       },
       deps,
       zhMessages,
     );
     assert.ok(reason !== undefined, "准入允许调用时判据不变");
-  });
-
-  it("准入视图按 Agent 作用域查：受限子代理的拒绝在该视图里显形", () => {
-    const { deps } = makeDeps();
-    const scopes: unknown[] = [];
-    // 一枚真作用域键：`new Context()` 本身没打标签（scopeOf 读回 undefined），拿它当入参
-    // 时「传了 undefined」和「传了该 ctx 的作用域键」两种实现都会绿。createScope 造出的
-    // ctx 才带键，而键由本用例自己写死——视图收到的是不是这一枚，就成了可红的判据。
-    const base = new Context();
-    const scopeKey = { id: "scoped-session" };
-    const scoped = createScope(base, scopeKey);
-    const toolSet = {
-      dispose: (): void => {
-        void 0;
-      },
-      view: (scope: unknown) => {
-        scopes.push(scope);
-        return new Map<string, never>();
-      },
-    };
-    const reason = searchFirstGuard(
-      {
-        name: "bash",
-        arguments: { command: RG_SRC },
-        agent: { session: { id: "s1", header: { cwd: INDEXED } }, ctx: scoped.ctx },
-        toolSet,
-      },
-      deps,
-      zhMessages,
-    );
-    assert.equal(reason, undefined, "该作用域不允许 zg_search → 放行");
-    assert.equal(scopes.length, 1, "查了一次准入视图");
-    assert.equal(
-      scopes[0],
-      scopeKey,
-      "按该 agent 的作用域键查（不是 ctx、不是 agent、也不是 undefined）",
-    );
   });
 
   it("bash 非 grep 命令放行", () => {
@@ -948,21 +904,39 @@ describe("searchFirstGuard", () => {
   });
 });
 
-/** 一条会话表：`id -> 它的父会话 id`（无父则查不到）。 */
+/** 一条会话表：`id -> 它的父会话 id`（无父则查不到），`origins` 给出该跳的 origin。 */
 function table(
   links: Record<string, string>,
-): (id: string) => { parentSession?: unknown } | undefined {
+  origins: Record<string, "subagent" | "side"> = {},
+): (id: string) => { parentSession?: unknown; origin?: unknown } {
   return (id: string) => {
     const parent = links[id];
-    return parent === undefined ? undefined : { parentSession: parent };
+    if (parent === undefined) {
+      return {};
+    }
+    const origin = origins[id];
+    if (origin === undefined) {
+      return { parentSession: parent };
+    }
+    return { parentSession: parent, origin };
   };
 }
 
-/** 造一个执行上下文：会话 id + 可选的父会话 id（子代理挂在谁下面）。 */
-function at(id: string, parent?: string): GuardExecution {
-  return {
-    agent: { session: { id, header: parent === undefined ? {} : { parentSession: parent } } },
-  };
+/** 造一个执行上下文：会话 id + 可选的父会话 id + origin。
+ *  缺省：有父的子代理按 subagent，普通 fork 显式传 "ordinary"（缺省 origin 字段）。 */
+function at(
+  id: string,
+  parent?: string,
+  origin: "subagent" | "side" | "ordinary" = parent === undefined ? "ordinary" : "subagent",
+): GuardExecution {
+  const header: { parentSession?: string; origin?: "subagent" | "side" | "ordinary" } = {};
+  if (parent !== undefined) {
+    header.parentSession = parent;
+  }
+  if (origin !== "ordinary") {
+    header.origin = origin;
+  }
+  return { agent: { session: { id, header } } };
 }
 
 describe("rootSessionKeyOf（子代理与主代理共享一份配额）", () => {
@@ -977,13 +951,19 @@ describe("rootSessionKeyOf（子代理与主代理共享一份配额）", () => 
 
   it("多级子代理：一路上溯到最顶层", () => {
     assert.equal(
-      rootSessionKeyOf(at("child", "mid"), table({ child: "mid", mid: "grand", grand: "root" })),
+      rootSessionKeyOf(
+        at("child", "mid"),
+        table(
+          { child: "mid", mid: "grand", grand: "root" },
+          { mid: "subagent", grand: "subagent" },
+        ),
+      ),
       "root",
     );
   });
 
   it("同一棵树上的兄弟子代理得到同一个键（这正是共享配额的前提）", () => {
-    const lookup = table({ kidA: "mid", kidB: "mid", mid: "root" });
+    const lookup = table({ kidA: "mid", kidB: "mid", mid: "root" }, { mid: "subagent" });
     assert.equal(
       rootSessionKeyOf(at("kidA", "mid"), lookup),
       rootSessionKeyOf(at("kidB", "mid"), lookup),
@@ -995,8 +975,29 @@ describe("rootSessionKeyOf（子代理与主代理共享一份配额）", () => 
   });
 
   it("链上某一跳查不到：停在那一跳，不越过去", () => {
-    assert.equal(rootSessionKeyOf(at("child", "mid"), table({ mid: "root" })), "root");
+    assert.equal(
+      rootSessionKeyOf(at("child", "mid"), table({ mid: "root" }, { mid: "subagent" })),
+      "root",
+    );
     assert.equal(rootSessionKeyOf(at("child", "mid"), table({})), "mid");
+  });
+
+  it("父会话是普通主会话时停在父会话：委派树不越过主会话", () => {
+    assert.equal(
+      rootSessionKeyOf(at("child", "main"), table({ main: "older" })),
+      "main",
+      "main 的 origin 缺失 = 普通会话，不能再上溯",
+    );
+  });
+
+  it("side 与普通 fork 使用自身键：parentSession 只是来源", () => {
+    const lookup = table({ side: "main", fork: "main" }, { side: "side" });
+    assert.equal(rootSessionKeyOf(at("side", "main", "side"), lookup), "side");
+    assert.equal(rootSessionKeyOf(at("fork", "main", "ordinary"), lookup), "fork");
+  });
+
+  it("origin 缺失但带 parentSession（历史记录）按普通会话处理，不并进源会话", () => {
+    assert.equal(rootSessionKeyOf(at("legacy", "main", "ordinary"), table({})), "legacy");
   });
 
   it("lookup 抛错（会话存储读失败）按「查不到父」停住，异常不穿出本函数", () => {
@@ -1008,7 +1009,7 @@ describe("rootSessionKeyOf（子代理与主代理共享一份配额）", () => 
   });
 
   it("链成环时停在检出环的那一跳，且每次同一答案", () => {
-    const lookup = table({ hopA: "hopB", hopB: "hopA" });
+    const lookup = table({ hopA: "hopB", hopB: "hopA" }, { hopA: "subagent", hopB: "subagent" });
     // seen 里已带着 entry 与第一跳，所以从 hopA 出发会在 hopB 处认出自己见过的 hopA 而停下；
     // 反向出发停在 hopA。钉具体值才防得住「随便返回链上任一 id」那种退化实现。
     assert.equal(rootSessionKeyOf(at("entry", "hopA"), lookup), "hopB");
@@ -1022,23 +1023,28 @@ describe("rootSessionKeyOf（子代理与主代理共享一份配额）", () => 
 
   it("跳数有上限：超长链停在上限处", () => {
     const links: Record<string, string> = {};
+    const origins: Record<string, "subagent"> = {};
     for (let index = 0; index < MAX_PARENT_WALK + 10; index += 1) {
       links[`s${String(index)}`] = `s${String(index + 1)}`;
+      origins[`s${String(index + 1)}`] = "subagent";
     }
-    assert.equal(rootSessionKeyOf(at("s0", "s1"), table(links)), `s${String(MAX_PARENT_WALK + 1)}`);
+    assert.equal(
+      rootSessionKeyOf(at("s0", "s1"), table(links, origins)),
+      `s${String(MAX_PARENT_WALK + 1)}`,
+    );
   });
 
   it("非字符串的 parentSession 一律按「没有父」处理（复原值未经校验）", () => {
     assert.equal(
       rootSessionKeyOf(
-        { agent: { session: { id: "s1", header: { parentSession: 42 } } } },
+        { agent: { session: { id: "s1", header: { parentSession: 42, origin: "subagent" } } } },
         table({}),
       ),
       "s1",
     );
     assert.equal(
       rootSessionKeyOf(
-        { agent: { session: { id: "s1", header: { parentSession: null } } } },
+        { agent: { session: { id: "s1", header: { parentSession: null, origin: "subagent" } } } },
         table({}),
       ),
       "s1",

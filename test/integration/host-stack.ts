@@ -34,7 +34,7 @@ import type { ToolBatchInput } from "@deepseek-ai/dsh-tools";
 import {
   apply as applyNativeExecutor,
   inject as nativeExecutorInject,
-} from "@deepseek-ai/dsh-tool-executor-native";
+} from "@deepseek-ai/dsh-tool-registry-native";
 import { ToolCallId as brandToolCallId } from "@deepseek-ai/dsh-llm";
 import { ApprovalService } from "@deepseek-ai/dsh-user-approval";
 import type { ApprovalRequestEvent } from "@deepseek-ai/dsh-user-approval/types";
@@ -183,7 +183,7 @@ export async function startHost(
     }
     await load(LocalJobRegistry);
     await load(LocalSubprocessRuntime);
-    (ctx.subprocess as LocalSubprocessRuntime).internals = { spillDir };
+    Object.assign(ctx.subprocess as object, { internals: { spillDir } });
     await load(LocalBashExecutor, { timeoutMs: 20_000, graceMs: 300 });
     await load(TimerService);
     await load(WebServer, { host: "127.0.0.1", port: 0 });

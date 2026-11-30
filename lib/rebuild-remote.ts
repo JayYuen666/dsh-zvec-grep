@@ -35,11 +35,14 @@ import type {
   JobView,
 } from "@deepseek-ai/dsh-jobs";
 import type { ShellExecution, ShellExecutor } from "@deepseek-ai/dsh-shell";
+import type { SandboxExecutionPolicy } from "@deepseek-ai/dsh-sandbox";
 import type { TimerService } from "@deepseek-ai/cordis-plugin-timer";
-import { errorText } from "@jayyuen66/dsh-plugin-shared/lib/errors";
-import { jobOutcomeOf } from "@jayyuen66/dsh-plugin-shared/lib/job-outcome";
-import { isRecord } from "@jayyuen66/dsh-plugin-shared/lib/record";
-import { truncateStart } from "@jayyuen66/dsh-plugin-shared/lib/text";
+import {
+  errorText,
+  jobOutcomeOf,
+  isRecord,
+  truncateStart,
+} from "@jayyuen66/dsh-plugin-shared/tool";
 
 import { assertAbsoluteRoot, buildIndexCommand } from "./cli.ts";
 import type { IndexArgs } from "./cli.ts";
@@ -583,6 +586,7 @@ function rebuildJobSpec(options: {
  * @param started 本次请求语言的文案表
  * @param indexArgs 已归一 root 的索引入参
  * @param embedding 设置里的默认 embedding（`indexArgs.embedding` 为空时用它）
+ * @param sandboxPolicy 调用方按会话解析出的沙箱策略；缺席时不带字段（远程重建没有会话）
  * @returns 起来的进程与它跑的命令；失败为 `{ error, status }`
  */
 export async function spawnIndexWrite(
@@ -590,6 +594,7 @@ export async function spawnIndexWrite(
   started: ZvecGrepMessages,
   indexArgs: IndexArgs,
   embedding: string,
+  sandboxPolicy?: SandboxExecutionPolicy,
 ): Promise<
   { proc: ShellExecution; command: string } | { error: string; status: RebuildRefusedStatus }
 > {
@@ -626,6 +631,7 @@ export async function spawnIndexWrite(
       onExpiry: "none",
       stdoutMaxBytes: config.stdoutMaxBytes,
       ...(env ? { env } : {}),
+      ...(sandboxPolicy === undefined ? {} : { sandboxPolicy }),
     });
     spawned = { proc: await host.shell.execute(spec), command: built.command };
   } catch (error) {

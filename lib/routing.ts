@@ -14,7 +14,6 @@
 
 import type { ToolExecution } from "@deepseek-ai/dsh-tools";
 import type { Context } from "@deepseek-ai/cordis";
-import { scopeOf } from "@deepseek-ai/dsh-scope";
 import path from "node:path";
 import { assertAbsoluteRoot, normalizeAbsolutePath } from "./cli.ts";
 import { fill } from "./messages.ts";
@@ -27,8 +26,11 @@ import {
   unlockActive,
 } from "./search-predicates.ts";
 import type { SearchUnlock } from "./search-predicates.ts";
-import { isRecord } from "@jayyuen66/dsh-plugin-shared/lib/record";
-import { errorText } from "@jayyuen66/dsh-plugin-shared/lib/errors";
+import {
+  isRecord,
+  sessionWorkingDirectory as sharedSessionWorkingDirectory,
+  errorText,
+} from "@jayyuen66/dsh-plugin-shared/tool";
 import { BACKSLASH } from "./platform.ts";
 import type { PathPlatform } from "./platform.ts";
 
@@ -108,6 +110,12 @@ export type SessionFace = {
      * 那个带 `brand` 标记的 string；真要用时 `rootSessionKeyOf` 先 typeof 收窄，非字符串按「没有父」处理。
      */
     readonly parentSession?: unknown;
+    /**
+     * 官方 `SessionHeader.origin?: 'subagent' | 'side'`：**唯一**的委派树分类依据。
+     * `parentSession` 也记录 side 的源会话、历史普通 fork 也可能保留来源，只有这一位
+     * 明确写成 `subagent` 的才是子代理；side 与普通 fork 各用自身键（见 `rootSessionKeyOf`）。
+     */
+    readonly origin?: unknown;
   };
 };
 
@@ -123,8 +131,8 @@ export interface GuardExecution {
   /** 官方 `agent?: Agent`；`| null` 保留既有容错（agent 交回 null 时按无会话工作区处理）。
    *  `ctx` 只用来把执行体换算成步骤准入的作用域键（见 `searchAdmitted`）。 */
   readonly agent?: { readonly session?: SessionFace; readonly ctx?: Context } | null;
-  /** 步骤准入集合（alpha.2 起 `tools.guard` 的执行体带这一位；rc 线没有 ⇒ 判据不变）。 */
-  readonly toolSet?: ToolExecution["toolSet"] | undefined;
+  /** 步骤准入集合（alpha.3 的 `toolStep`；alpha.2 的 `toolSet` 已删除）。 */
+  readonly toolStep?: ToolExecution["toolStep"] | undefined;
 }
 
 /** search-first 门禁要求先调用的工具名（与注册表里的名字同源）。 */
@@ -136,40 +144,20 @@ const ZG_SEARCH_NAME = "zg_search";
  * 拒绝与条件工具的未准入都在这里显形，门禁不再强迫模型去调一个本步骤调不动的工具。
  */
 function searchAdmitted(execution: GuardExecution): boolean {
-  const { toolSet } = execution;
-  if (toolSet === undefined) {
+  const { toolStep } = execution;
+  if (toolStep === undefined) {
     return true;
   }
-  const scope = execution.agent?.ctx === undefined ? undefined : scopeOf(execution.agent.ctx);
-  return toolSet.view(scope).has(ZG_SEARCH_NAME);
-}
-
-/** 官方工作目录服务的最小读取形状（`WorkingDirectoryService.get(session)` 同步、无 fs I/O）。 */
-interface WorkingDirectoryFace {
-  get?: (session: unknown) => unknown;
-}
-
-function isWorkingDirectory(value: unknown): value is WorkingDirectoryFace {
-  if (!isRecord(value)) {
-    return false;
-  }
-  return value["get"] === undefined || typeof value["get"] === "function";
+  // `toolStep` 是宿主在模型步骤开始时按该 Agent 作用域捕获的准入集合；
+  // 按声明名查即可，不再需要自己拿 ctx 去查视图。
+  return toolStep.declarations.some((definition) => definition.name === ZG_SEARCH_NAME);
 }
 
 /** 会话**当前**工作区：活目录优先（`ctx.workingDirectory.get(session)`），服务缺席或
- *  给不出非空串时回落 `header.cwd`（创建期快照）。宿主 `cd` 之后只有前者会跟着变，
- *  相对 root 的判据必须按它解析，否则会把目标归一到建会话时的旧目录。 */
+ *  给不出非空串时回落 `header.cwd`（创建期快照）。判据本体在 shared `lib/session-cwd`；
+ *  宿主 `cd` 之后只有前者会跟着变，相对 root 的判据必须按它解析。 */
 export function sessionWorkingDirectory(execution: GuardExecution): string | undefined {
-  const session = execution.agent?.session;
-  const service: unknown = execution.agent?.ctx?.get("workingDirectory");
-  if (session !== undefined && isWorkingDirectory(service)) {
-    const live: unknown = service.get?.(session);
-    if (typeof live === "string" && live.length > 0) {
-      return live;
-    }
-  }
-  const raw: unknown = session?.header?.cwd;
-  return typeof raw === "string" && raw.length > 0 ? raw : undefined;
+  return sharedSessionWorkingDirectory(execution.agent);
 }
 
 /**
@@ -333,28 +321,42 @@ export function sessionKeyOf(execution: GuardExecution | undefined): string {
 export const MAX_PARENT_WALK = 32;
 
 /**
- * 会话的**根**标识：沿 `header.parentSession` 一路上溯到最顶层那一跳。
+ * 会话的**根**标识：只有 `origin === "subagent"` 的子代理才沿 `header.parentSession`
+ * 上溯到最顶层那一跳；side 与普通 fork 的 `parentSession` 只是「来源」，一律使用自身 id。
  *
  * 为什么不用自己的 id 分片：子代理各自持有独立会话，于是「主代理搜过 → 放行 3 次 grep/rg」
  * 变成「主代理那 3 次」，子代理一次都没有——门禁想建立的「语义检索优先」在多代理下直接失效。
  * 按根分片后，同一棵委派树共享同一份额度，语义检索的证据也随之共享。
  *
+ * 为什么必须按 `origin` 而不是「有 parentSession 就算儿子」：宿主
+ * `packages/core/session/README.md` 明确 `parentSession` 同时记录子代理创建者与 side 的
+ * 源会话，历史普通 fork 也可能保留来源；只有 `origin` 是产品分类。side / 普通 fork 是
+ * 用户另开的会话，把它们并进源会话的检索配额会让一次搜索同时影响两个独立对话。
+ *
  * 降级是三级的，都不抛错：
- *   - 自身即顶层（没有 parentSession）→ 用自己的 id。
+ *   - 自身不是 subagent（含 origin 缺失、side、普通 fork）→ 用自己的 id。
  *   - 上溯到某一跳时查不到它的父（会话已落定、或 `lookup` 根本不存在——宿主没装会话存储）
  *     → 停在**已知的最后一跳**，不猜。
  *   - 链上出现环 → 停在首次重复前的位置。
+ *
+ * lookup 交回的 `origin` 是**该跳自己**的 header 分类：父会话若不是 subagent（普通主会话、
+ * side 或普通 fork），当前这一跳就是这棵委派树的边界，停在那里。
  */
 export function rootSessionKeyOf(
   execution: GuardExecution | undefined,
-  lookup?: (id: string) => { parentSession?: unknown } | undefined,
+  lookup?: (id: string) => { parentSession?: unknown; origin?: unknown } | undefined,
 ): string {
   const own = sessionKeyOf(execution);
   if (own === SHARED_SESSION_KEY) {
     // 连自己的 id 都没有：无从谈父链，直接落共享桶（与旧行为同）。
     return own;
   }
-  const parent: unknown = execution?.agent?.session?.header?.parentSession;
+  const header = execution?.agent?.session?.header;
+  if (header?.origin !== "subagent") {
+    // side 与普通 fork 的 parentSession 只是来源，不是委派树；origin 缺失也按普通会话处理。
+    return own;
+  }
+  const parent: unknown = header.parentSession;
   if (typeof parent !== "string" || parent.length === 0) {
     return own;
   }
@@ -368,13 +370,17 @@ export function rootSessionKeyOf(
     }
     // lookup 是宿主注入的会话存储读取接口，可能抛（存储读失败）。本函数承诺降级不抛错：
     // 读不出父就停在已知的最后一跳，绝不让一次存储故障把整条门禁变成「所有检索都报错」。
-    let parentView: { parentSession?: unknown } | undefined;
+    let parentView: { parentSession?: unknown; origin?: unknown } | undefined;
     try {
       parentView = lookup(cursor);
     } catch {
       parentView = undefined;
     }
-    const next: unknown = parentView?.parentSession;
+    if (parentView === undefined || parentView.origin !== "subagent") {
+      // 当前这一跳是普通主会话 / side / 普通 fork，委派树到此为止。
+      return cursor;
+    }
+    const next: unknown = parentView.parentSession;
     if (typeof next !== "string" || next.length === 0 || seen.has(next)) {
       return cursor;
     }

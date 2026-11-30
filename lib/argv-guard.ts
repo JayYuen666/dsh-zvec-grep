@@ -8,6 +8,7 @@
 // 报错文案双语：与 lib/cli.ts 同一种做法——消息表（lib/messages.ts 的一份）由调用点作入参
 // 注入，纯函数不读设置；本模块的校验文本原样回显给模型（工具失败信息）。
 
+import { shq as sharedShq } from "@jayyuen66/dsh-plugin-shared/tool";
 import { fill } from "./messages.ts";
 import type { ZvecGrepMessages } from "./messages.ts";
 import type { PathPlatform } from "./platform.ts";
@@ -40,19 +41,17 @@ export const MAX_FILTER_CHARS = 1024;
 export const MAX_TIME_CHARS = 128;
 
 /**
- * 单引号转义：POSIX sh 写成 `'…'`（内嵌 `'` → `'\''`），PowerShell 写成 `'…'`
- * （内嵌 `'` → `''`）。两种壳的单引号内容都不做变量展开，故 `$`、反引号、反斜杠都按
- * 字面量保留；差别只在内嵌单引号的写法。
+ * 单引号转义（实现已收进 shared `lib/cli-safety`）。
  *
- * 缺省 "posix" 是给纯函数单测与 lib 内部调用的确定值；宿主按 `runtimePlatform()` 传入。
+ * shared 版本同时承担两件事：保留 POSIX / PowerShell 两种方言；在函数内拒 NUL（此前这里
+ * 靠上游 `optionalText`/`stringList` 先挡，是调用顺序维持的隐式不变量）。缺省 "posix" 仍
+ * 是给纯函数单测与 lib 内部调用的确定值；宿主按 `runtimePlatform()` 传入。
  * @param value 待转义的原文
  * @param platform 壳方言（win32 = pwsh）
  * @returns 可直接拼进命令的单引号串
  */
 export function shq(value: string, platform: PathPlatform = "posix"): string {
-  return platform === "win32"
-    ? `'${value.replaceAll("'", "''")}'`
-    : `'${value.replaceAll("'", String.raw`'\''`)}'`;
+  return sharedShq(value, platform);
 }
 
 /** 长度上界校验（超限即抛，避免整条命令撑爆 argv）。 */

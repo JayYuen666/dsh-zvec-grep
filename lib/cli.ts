@@ -14,11 +14,13 @@
 // `{hidden:"true"}` 静默失效——用户以为重建/含隐藏了，实际没有。故本文件的
 // 每个取值器都是「非法定类型即抛错」。
 
+import {
+  assertAbsoluteRoot as sharedAssertAbsoluteRoot,
+  normalizeAbsolutePath as sharedNormalizeAbsolutePath,
+} from "@jayyuen66/dsh-plugin-shared/tool";
 import { fill } from "./messages.ts";
 import type { ZvecGrepMessages } from "./messages.ts";
-import { BACKSLASH } from "./platform.ts";
 import type { PathPlatform } from "./platform.ts";
-import nodePath from "node:path";
 
 import {
   MAX_COMMAND_BYTES,
@@ -46,9 +48,6 @@ import {
 import { DEFAULT_LIMIT, LIMIT_MAX, LIMIT_MIN } from "./limits.ts";
 
 export { DEFAULT_LIMIT } from "./limits.ts";
-
-/** 盘符根 `C:\`（path.win32.parse 的 root 形态；`C:` 是盘符相对，不算）。 */
-const WIN32_DRIVE_ROOT = /^[A-Za-z]:\\$/u;
 
 /**
  * zg 客户端传输模式，三档与 zg 命令行 `--mode` 的字面量同域。取值域由下表的键推导，
@@ -297,58 +296,8 @@ export function boolOf(
 }
 
 /**
- * 词典化归一绝对路径（不触盘）：去掉空段与 `.`、解析 `..`。
- * `..` 越过文件系统根（如 `/../../etc`）即抛错——归一后落回 `/etc` 看似合法，
- * 实为借相对段逃逸调用方意图中的目录，绝不放行。
- */
-/**
- * 去掉 Windows 扩展长度/设备前缀：`\\?\C:\x` → `C:\x`、`\\?\UNC\srv\share\x` →
- * `\\srv\share\x`。这些前缀只改变内核解释方式，不改变目标路径；保留它们会让同一目录
- * 在清单覆盖与白名单里变成两个键。`\\.\` 设备前缀同理按普通盘符路径处理。
- */
-function stripWin32Extended(input: string): string {
-  if (input.startsWith("\\\\?\\UNC\\")) {
-    return `\\\\${input.slice("\\\\?\\UNC\\".length)}`;
-  }
-  if (input.startsWith("\\\\?\\") || input.startsWith("\\\\.\\")) {
-    return input.slice(4);
-  }
-  return input;
-}
-
-/** 盘符绝对路径（`C:\` / `C:/`）或 UNC（`\\server\share`）的根前缀；不是完整限定路径时 undefined。 */
-function win32RootOf(input: string): string | undefined {
-  const separated = input.replaceAll("/", "\\");
-  const parsed = nodePath.win32.parse(separated).root;
-  return WIN32_DRIVE_ROOT.test(parsed) || parsed.startsWith(BACKSLASH + BACKSLASH)
-    ? parsed
-    : undefined;
-}
-
-/** win32 路径归一：统一 `\`、消 `.`/`..`、拒绝越出盘符/共享根；返回完整限定形式。 */
-function normalizeWin32Absolute(input: string, messages: ZvecGrepMessages): string {
-  const canonical = stripWin32Extended(input).replaceAll("/", "\\");
-  const root = win32RootOf(canonical);
-  if (root === undefined) {
-    throw new Error(fill(messages.rootMustBeAbsolute, { path: input }));
-  }
-  const parts: string[] = [];
-  for (const segment of canonical.slice(root.length).split("\\")) {
-    if (segment === "..") {
-      if (parts.length === 0) {
-        throw new Error(fill(messages.rootEscapesFs, { path: input }));
-      }
-      parts.pop();
-    } else if (segment !== "" && segment !== ".") {
-      parts.push(segment);
-    }
-  }
-  return `${root}${parts.join("\\")}`;
-}
-
-/**
- * 路径归一：POSIX 按 `/` 切段，win32 按 `\`（也接受 `/`）切段并保留盘符/UNC 根。
- * 两种方言都拒绝 `..` 越出文件系统根（不是静默钳到根）。
+ * 路径归一：交给 shared 的严格实现（`..` 越过文件系统根即拒绝，不静默钳到根）。
+ * POSIX 按 `/` 切段；win32 统一 `\`、保留盘符/UNC 根、剥扩展长度前缀。
  * @param path 待归一的绝对路径
  * @param messages 文案表
  * @param platform 路径方言（缺省 posix，宿主按 runtimePlatform() 传入）
@@ -359,62 +308,30 @@ export function normalizeAbsolutePath(
   messages: ZvecGrepMessages,
   platform: PathPlatform = "posix",
 ): string {
-  if (platform === "win32") {
-    return normalizeWin32Absolute(path, messages);
-  }
-  const parts: string[] = [];
-  for (const seg of path.split("/")) {
-    if (seg === "..") {
-      if (parts.length === 0) {
-        throw new Error(fill(messages.rootEscapesFs, { path }));
-      }
-      parts.pop();
-    } else if (seg !== "" && seg !== ".") {
-      parts.push(seg);
-    }
-  }
-  return `/${parts.join("/")}`;
+  return sharedNormalizeAbsolutePath(path, platform, {
+    mustBeAbsolute: (input: string): string => fill(messages.rootMustBeAbsolute, { path: input }),
+    escapesRoot: (input: string): string => fill(messages.rootEscapesFs, { path: input }),
+  });
 }
 
 /**
- * 绝对路径校验。POSIX 只收 `/` 开头；win32 只收盘符绝对路径（`C:\…`）与 UNC
- * （`\\server\share\…`）——`C:repo`（盘符相对）与 `\repo`（当前盘根相对）不是完整
- * 限定路径，作为 workdir 会随进程当前盘漂移，故与相对路径同档拒绝。
+ * 绝对路径校验：交给 shared 的严格实现。POSIX 只收 `/` 开头；win32 只收盘符绝对路径
+ * （`C:\…`）与 UNC（`\\server\share\…`）——`C:repo`（盘符相对）与 `\repo`（当前盘根相对）
+ * 不是完整限定路径，作为 workdir 会随进程当前盘漂移，故与相对路径同档拒绝。
  */
 export function assertAbsoluteRoot(
   root: unknown,
   messages: ZvecGrepMessages,
   platform: PathPlatform = "posix",
 ): string {
-  if (typeof root !== "string") {
-    throw new TypeError(
-      fill(messages.rootMustBeString, {
-        received: root === null ? "null" : typeof root,
-      }),
-    );
-  }
-  if (root.trim().length === 0) {
-    throw new Error(messages.rootRequired);
-  }
-  const trimmed = root.trim();
-  if (trimmed.includes("\u0000")) {
-    throw new Error(fill(messages.noNulBytes, { name: "root" }));
-  }
-  if (platform === "win32") {
-    const normalized = normalizeAbsolutePath(trimmed, messages, "win32");
-    if (normalized === nodePath.win32.parse(normalized).root) {
-      throw new Error(messages.rootIsFsRoot);
-    }
-    return normalized;
-  }
-  if (!trimmed.startsWith("/")) {
-    throw new Error(fill(messages.rootMustBeAbsolute, { path: trimmed }));
-  }
-  const normalized = normalizeAbsolutePath(trimmed, messages);
-  if (normalized === "/") {
-    throw new Error(messages.rootIsFsRoot);
-  }
-  return normalized;
+  return sharedAssertAbsoluteRoot(root, platform, {
+    mustBeAbsolute: (input: string): string => fill(messages.rootMustBeAbsolute, { path: input }),
+    escapesRoot: (input: string): string => fill(messages.rootEscapesFs, { path: input }),
+    typeError: (received: string): string => fill(messages.rootMustBeString, { received }),
+    required: messages.rootRequired,
+    nul: fill(messages.noNulBytes, { name: "root" }),
+    filesystemRoot: (): string => messages.rootIsFsRoot,
+  });
 }
 
 /**

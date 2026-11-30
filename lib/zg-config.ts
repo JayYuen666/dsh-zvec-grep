@@ -13,9 +13,7 @@ import { clientModeOf } from "./cli.ts";
 import type { ClientMode } from "./cli.ts";
 import { fill } from "./messages.ts";
 import type { ZvecGrepMessages } from "./messages.ts";
-
-/** 端点末尾斜杠。 */
-const TRAILING_SLASHES = /\/+$/u;
+import { stripTrailingSlashes } from "./platform.ts";
 
 /** 本模块读的部署值（宿主 Config 的结构子集）。 */
 export interface ZgDeployConfig {
@@ -48,7 +46,7 @@ function isUsableBaseUrl(value: string): boolean {
  *  host 的值也不是基地址——发一个空的或畸形的 HF_ENDPOINT 只会把失败推迟到
  *  node-llama-cpp 的下载期，定位成本远高于这里的一次静默省略。 */
 function normalizedEndpoint(value: string | undefined): string | undefined {
-  const normalized = typeof value === "string" ? value.trim().replace(TRAILING_SLASHES, "") : "";
+  const normalized = typeof value === "string" ? stripTrailingSlashes(value.trim()) : "";
   return normalized.length > 0 && isUsableBaseUrl(normalized) ? normalized : undefined;
 }
 

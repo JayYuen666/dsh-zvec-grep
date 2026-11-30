@@ -12,7 +12,7 @@
   <a href="https://github.com/JayYuen666/dsh-zvec-grep/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/JayYuen666/dsh-zvec-grep/ci.yml?branch=main&style=flat-square&label=ci" alt="ci" /></a>
   <img src="https://img.shields.io/badge/license-MIT-4c1?style=flat-square" alt="MIT" />
   <img src="https://img.shields.io/badge/node-%5E24.22.3%7C%7C%3E%3D26.13.1-4c1?style=flat-square&logo=nodedotjs&logoColor=white" alt="node" />
-  <img src="https://img.shields.io/badge/dsh-%5E0.2.3--alpha.2-658EFF?style=flat-square" alt="dsh" />
+  <img src="https://img.shields.io/badge/dsh-%5E0.2.3--alpha.3-658EFF?style=flat-square" alt="dsh" />
   <a href="https://github.com/deepseek-ai/deepseek-harness"><img src="https://img.shields.io/badge/powered_by_dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white" alt="powered by dsh" /></a>
 </p>
 
@@ -78,15 +78,17 @@ dsh plugin --profile web add @jayyuen66/dsh-zvec-grep
 
 Remove with `dsh plugin --profile web remove @jayyuen66/dsh-zvec-grep`. The package is on the public npm registry; no credentials, no scoped-registry line.
 
-- **Node.js `^24.22.3 || >=26.13.1`** (ESM-only; that floor is what makes `require()` of an ESM entry work, hence `engines.node`).
-- **Host `dsh` on the `0.2.3-alpha.2` line or later.** The host reads `engines.dsh` (`^0.2.3-alpha.2`) and it **decides alone** - with that field present, compatibility is judged before `peerDependencies` is ever consulted, prereleases included. Any `0.2.x` at or above `0.2.3-alpha.2` passes the host gate; strict npm peer resolution starts at `0.2.3-alpha.2`. `0.3.0` and later need the risk grant `dsh plugin --profile <p> allow-version <pkg>@<ver> --dsh-version <exact> --accept-risk`. The support window rolls: at publish time this package is checked against every released host version inside the window - the judgement is the host's `--dump-config` layer line for this package, while the settings card and its namespace calls are verified once in full on the release's development baseline - and re-verified once the window moves, so the version number in this bullet is not a standing promise.
-- **No `@deepseek-ai/*` under `dependencies`, by contract** (`test/publish-manifest.test.ts`). Profiles install with `nodeLinker: hoisted` and `autoInstallPeers: false`, so a host package there becomes a real second copy; `@deepseek-ai/dsh-tools` keys its scheduler with a plain `Symbol`, so **every native tool call throws** in that profile while build, typecheck and coverage stay green. The `@deepseek-ai/dsh*` peers carry the same support-window range (`^0.2.3-alpha.2`), while the exact pins in `devDependencies` are the compile-time discipline against a second host type surface - not a claim the host consults.
-- **Value imports are required peers.** `@deepseek-ai/schemastery` is the host fork (only its `resolve` wraps `.volatile()` fields); `@deepseek-ai/dsh-typert-protocol` provides `TypertRemoteService`, a class to `extends`; `@deepseek-ai/dsh-scope` provides `scopeOf` for the step-admission lookup; shared's `lib/text` value-imports `@deepseek-ai/dsh-output-retention`. Each sits in `peerDependencies` plus the same exact pin in `devDependencies` - missing one is `ERR_MODULE_NOT_FOUND` at load, not a graceful downgrade. `dependencies` holds `@jayyuen66/dsh-plugin-shared` and `zod` (the latter versioned through the umbrella catalog, used by the settings card's strict codecs).
+- **Node.js `^24.22.3 || >=26.13.1`** (ESM-only; `engines.node` follows the host floor, so an installer rejects a Node the host itself will not start on).
+- **Host `dsh` on the `0.2.3-alpha.3` line or later.** The host reads `engines.dsh` (`^0.2.3-alpha.3`) and it **decides alone** - with that field present, compatibility is judged before `peerDependencies` is ever consulted, prereleases included. Any `0.2.x` at or above `0.2.3-alpha.3` passes the host gate; strict npm peer resolution starts at `0.2.3-alpha.3`. `0.3.0` and later need the risk grant `dsh plugin --profile <p> allow-version <pkg>@<ver> --dsh-version <exact> --accept-risk`. The support window rolls: at publish time this package is checked against every released host version inside the window - the judgement is the host's `--dump-config` layer line for this package, while the settings card and its namespace calls are verified once in full on the release's development baseline - and re-verified once the window moves, so the version number in this bullet is not a standing promise.
+- **No `@deepseek-ai/*` under `dependencies`, by contract** (`test/publish-manifest.test.ts`). Profiles install with `nodeLinker: hoisted` and `autoInstallPeers: false`, so a host package there becomes a real second copy; `@deepseek-ai/dsh-tools` once keyed its scheduler with a plain `Symbol` on the `0.2.2` host line (removed in `0.2.3`), so **every native tool call throws** in that profile while build, typecheck and coverage stay green. The `@deepseek-ai/dsh*` peers carry the same support-window range (`^0.2.3-alpha.3`), while the exact pins in `devDependencies` are the compile-time discipline against a second host type surface - not a claim the host consults.
+- **Value imports are required peers.** `@deepseek-ai/schemastery` is the host fork (only its `resolve` wraps `.volatile()` fields); `@deepseek-ai/dsh-typert-protocol` provides `TypertRemoteService`, a class to `extends`; `@deepseek-ai/dsh-scope` provides `scopeOf` for the step-admission lookup; `@deepseek-ai/dsh-error` supplies the `HarnessError` base and `@deepseek-ai/dsh-atomic-write` the atomic writer; shared's text helper (`internal/tool/text`) value-imports `@deepseek-ai/dsh-output-retention`. Each sits in `peerDependencies` plus the same exact pin in `devDependencies` - missing one is `ERR_MODULE_NOT_FOUND` at load, not a graceful downgrade. `dependencies` holds `@jayyuen66/dsh-plugin-shared` and `zod` (the latter versioned through the umbrella catalog, used by the settings card's strict codecs).
 - **What ships**: `host.js`, `client.js`, `cordis.patch.yml`, `icon.svg`, both READMEs, `CHANGELOG.md`, `THIRD_PARTY_NOTICES.md`, `locale/zh.json` + `locale/en.json`, and `docs/` (both DETAIL files). Artifacts are rebuilt by `prepack`, never committed.
 
 ### <img src="https://api.iconify.design/lucide/arrow-down-to-line.svg?color=%23658EFF&height=22" height="22" width="22" align="absmiddle" alt="" /> Shared version floor
 
 If your profile pins `@jayyuen66/dsh-plugin-shared` with a pnpm `overrides` entry, that pin must be at least the version this package declares. A lower pin installs a copy without the names imported at runtime, and the host reports `N entries did not activate` with `does not provide an export named ...` at boot - installs fine, never loads, invisible to per-repository CI.
+
+Bundle order decides it too: from alpha.3 on, when several bundles insert the same `dsh-plugin-shared` row, the first bundle in `dsh.profile.bundles` that declares the dependency decides which copy loads. Keep that copy at or above the version this package declares, and upgrade mixed old/new plugin sets together. From this release on, the client stylesheets (`meta.stylesheets`) and `ProgressBar` require shared `0.3.2` or later; the `^0.3.1` range only keeps older plugins compatible, so treat `0.3.2` as the effective floor for releases and single-repository CI.
 
 ## <img src="https://api.iconify.design/lucide/circle-check.svg?color=%23658EFF&height=22" height="22" width="22" align="absmiddle" alt="" /> Verify it is live
 
@@ -164,36 +166,34 @@ Output is plain text; timeouts 5 min (search) / 10 min (index) / 60 s (status); 
 
 ## <img src="https://api.iconify.design/lucide/sliders-horizontal.svg?color=%23658EFF&height=22" height="22" width="22" align="absmiddle" alt="" /> Settings
 
-Namespace `zvec-grep` equals the settings entry id; the schema has 18 fields with built-in defaults, 7 of them volatile and on the card. An out-of-range numeric draft never reaches `onChange`, so **Save** is blocked while any numeric field is invalid; **Revert** stays enabled, and the save bar names the reason.
+Namespace `zvec-grep` equals the settings entry id; the schema has 18 fields with built-in defaults, 7 of them volatile and on the card. Every visible field carries a one-line hint in the host's language. Defaults, ranges, and effects stay on the card, so this README does not keep a second field table that can drift. `defaultLimit` is the concise exception: the card validates 1–50, and the value sets the default hits per result group when `zg_search` omits `limit` (default 10).
 
-| Field | Type | Default | Purpose |
-| --- | --- | --- | --- |
-| `defaultEmbedding` | string | `local/qwen3-embedding-0.6b` | Embedding for **new** indexes; switching an existing one needs a rebuild |
-| `defaultLimit` | natural, 1-50 | `10` | Default hit limit for `zg_search` |
-| `hfEndpoint` | string | China-reachable HF-compatible mirror | Another mirror, or empty for the official HF |
-| `enforceSearchFirst` | boolean | `true` | The search-first gate |
-| `grepBudgetPerSearch` | natural, 1-20 | `3` | grep/rg calls each successful search re-arms |
-| `unlockWindowMin` | natural, 1-240 | `10` | Minutes that quota stays valid |
+An out-of-range numeric draft never reaches `onChange`, so **Save** is blocked while any numeric field is invalid; **Revert** stays enabled, and the save bar names the reason.
 
-There are also **non-volatile deployment values**, 11 of them off the card; the row `config:` in `cordis.yml` is the only way to change them: `searchTimeoutMs=300000`, `statusTimeoutMs=60000`, `indexTimeoutMs=600000` (also the rebuild kill timer), `stdoutMaxBytes=400000`, `clientMode=auto`, `daemonUrl=http://127.0.0.1:7999/mcp`, `rebuildWaitMs=120000`, the remote-embedding trio and `requireApprovalForExplicitRoot` (below). Precedence: card value > row config > `.default()`; an explicitly absent row field does not override.
+**Quota semantics.** Each successful index-reading `zg_search` re-arms `grepBudgetPerSearch` grep/rg calls for `unlockWindowMin` minutes, partitioned by root session × index root. Exhaustive lexical search and file listing grant no quota. A same-root rebuild temporarily allows in-scope grep/rg without consuming quota, and a step whose admission excludes `zg_search` is not forced to call it.
+
+**Transport and daemon security.** `transport=auto` uses MCP when a daemon is ready and CLI otherwise; `cli` never starts one; `mcp` starts and owns a daemon when absent, with no silent CLI fallback. The default endpoint is loopback `http://127.0.0.1:7999/mcp`; `clientMode` separately controls the CLI's `--mode`. A self-started daemon's random token is persisted with mode 0600 and shared through CLI env plus the MCP Bearer; a user-started daemon is only probed, never stopped.
+
+**Rebuild is not a setting.** The card calls `zvecGrepRebuild.roots()`, `rebuild({ root })`, and `status({ jobId })` through the host gateway. `rebuild` returns a `jobId` (or `reused: true` for the same-root running job), and `status` polls that job. This Remote path does not pass through tool admission, so explicit-root approval does not fire; the observed-root whitelist and same-root lock guard it. Without the host job registry it refuses and spawns nothing.
+
+There are also **non-volatile deployment values**, 11 of them off the card; the row `config:` in `cordis.yml` is the only way to change them: `searchTimeoutMs=300000`, `statusTimeoutMs=60000`, `indexTimeoutMs=600000`, `stdoutMaxBytes=400000`, `rebuildWaitMs=120000`, `clientMode=auto`, `daemonUrl=http://127.0.0.1:7999/mcp`, the remote-embedding trio, and `requireApprovalForExplicitRoot`. Card fields use card runtime value > row config > `.default()`; deployment-only values use row config > `.default()`.
 
 ### Remote embedding
 
-Off by default: `allowRemoteEmbedding=false`, `remoteEmbeddingEndpoint=""`, `remoteEmbeddingApiKeyFrom=""`. While off, an explicit embedding must be in the local catalog at assembly time. Once open:
+Off by default: `allowRemoteEmbedding=false`, `remoteEmbeddingEndpoint=""`, `remoteEmbeddingApiKeyFrom=""`. While off, an explicit embedding must be in the local catalog. Once open, only the three remote qwen entries are accepted; workspace content leaves the machine, and zg still requires `--allow-remote` or a one-time grant such as `zg --auth grant <root> --capability embedding --scope workspace`.
 
-- Endpoint and credential reach zg **only via environment variables** (`ZVEC_GREP_ENDPOINT` / `ZVEC_GREP_API_KEY`), never argv - the command string is echoed as a job label on the card.
+- Endpoint and credential reach zg only through `ZVEC_GREP_ENDPOINT` / `ZVEC_GREP_API_KEY`, never argv.
 - The credential field holds the **name** of the host env var carrying the secret, not the secret; the host scrubs inherited KEY/SECRET/TOKEN names, so only an explicit forward reaches zg.
-- The plugin does **not** pass `--allow-remote`: zg still requires a one-time `zg auth grant <root> --capability embedding --scope workspace`.
 
 ### Asking before an explicit root
 
-`requireApprovalForExplicitRoot=false` by default. When on, an explicit `root` that would pass via the "ancestor or descendant" branch triggers one user confirmation (`tools/pre-execute` → `{kind:'ask'}` → `ctx.approval`). The ask shares the root predicate (`judgeRoot`), so calls that would be refused anyway - or need no authorization - are not bothered. Three dead ends are known: `never`-approval presets reject the ask deterministically, delegated subagents are pinned to `never` (the switch has no effect there), and a missing approval service fails closed. The confirmation **only ever adds** a step: an out-of-scope root stays refused even after approval.
+`requireApprovalForExplicitRoot=false` by default. When on, an explicit `root` that would pass via the ancestor/descendant branch triggers one user confirmation through `tools/pre-execute` and `ctx.approval`. The session workspace itself and already observed roots do not ask; invalid or out-of-scope roots stay refused. `never` presets reject deterministically, delegated subagents are pinned to `never`, and a missing approval service fails closed. The confirmation only ever adds a step.
 
 ## <img src="https://api.iconify.design/lucide/monitor.svg?color=%23658EFF&height=22" height="22" width="22" align="absmiddle" alt="" /> Support surface
 
 - **POSIX and Windows hosts.** The root predicate accepts `/…` on POSIX and drive-letter (`C:\…`, `C:/…`) or UNC (`\\server\share\…`) paths on Windows; command construction uses `bash` single-quote escaping on POSIX and `pwsh` escaping on Windows; the grep/rg gate tokenizer follows the same dialect (backslash escapes on POSIX, backtick escapes and `rg.exe`/`grep.exe` names on Windows).
 - **Windows is covered by tests, not guessed.** Platform-injected win32 fixtures run on every host, and CI's `windows-latest` grid runs the real temp-workspace suites; the ubuntu job remains the only one that judges the 100% coverage thresholds (reasoning in `.github/workflows/ci.yml`).
-- **CI splits accordingly**: the ubuntu job is the full gate (including the four 100% coverage thresholds); other platforms run only the checks that need no on-disk workspace and do not judge coverage.
+- **CI splits accordingly**: the ubuntu job is the full gate (including the four 100% coverage thresholds); other platforms run the same typecheck / lint / both bundle builds / full test suite / format check through `check:platform`, without judging coverage.
 
 ## <img src="https://api.iconify.design/lucide/cpu.svg?color=%23658EFF&height=22" height="22" width="22" align="absmiddle" alt="" /> External dependency
 
@@ -237,7 +237,7 @@ A "rebuild workspace" run is one **unowned** job in the host's `ctx.jobs` (`kind
 
 | Aspect | Content |
 | --- | --- |
-| Written to disk | Nothing by this package. zg owns the disk shapes: the `.zvec-grep/` index directory under the searched root, its global home `~/.zvec-grep` (config/locks/models) and the embedding-weight cache; nothing lands in the host data directory |
+| Written to disk | Only one file by this package: the self-started daemon's token at `<ZVEC_GREP_HOME or ~/.zvec-grep>/dsh-zvec-grep.token` (mode 0600), removed after a successful daemon stop. Everything else is zg's: the `.zvec-grep/` index directory under the searched root, its global home `~/.zvec-grep` (config/locks/models) and the embedding-weight cache; nothing lands in the host data directory |
 | What it reads | The index probe: one existence check plus one manifest read |
 | Network | Only the embedding-weight download driven by `hfEndpoint`, performed by zg. Remote embedding is off by default and is a deployment decision |
 | Secret exclusion | Excluded by default, case-insensitively and after your own path rules: `*.pem` / `*.key` / `*.p12` / `*.pfx` / `*.keystore` / `*.jks` / `*.ppk` / `id_rsa*` / `id_ed25519*` (excludeSecrets=false to allow). Extensionless key files are not covered - declare them via ignoreFiles |

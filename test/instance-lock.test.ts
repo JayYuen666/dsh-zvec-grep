@@ -7,7 +7,7 @@
 // 同步抛、卸载即释放。本文件只钉调用侧那张判定表：四个分支每一格都独立写明期望，不从实现派生。
 import { describe, it } from "vitest";
 import assert from "node:assert/strict";
-import { claimInstance } from "@jayyuen66/dsh-plugin-shared/lib/instance-lock";
+import { claimInstance } from "@jayyuen66/dsh-plugin-shared/tool";
 
 const KEY = "@jayyuen66/dsh-zvec-grep/instance";
 
