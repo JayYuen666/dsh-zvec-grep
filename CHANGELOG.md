@@ -2,6 +2,20 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The deviations below are deliberate: version headings carry no release date (publish times are recorded by the registry — `npm view <package> time`), and a release may add sections beyond the standard six, such as `Not changed, deliberately` and `Earlier`.
 
+## 0.1.23
+
+### Fixed
+
+- **守护进程就绪探测改为 HTTP initialize 握手**：对 `daemonUrl` POST 一次 MCP `initialize`，`200 + mcp-session-id` 才算就绪；401、非 200、网络错与 10s 超时一律未就绪。旧判据 `zg --server status --check-ready` 依赖宿主 PID 可见性，DSH 沙箱（bwrap `--unshare-pid`）里活着的 daemon 会被误判为未就绪，mcp 档反复拉起撞端口、auto 档被拖去 CLI 冷加载；HTTP 探测不经 shell，PID namespace 隔离下仍能探到宿主 daemon。`zg_status` 的 `--check-ready` 诊断透传保持不变。
+
+### Added
+
+- **会话沙箱策略的三条真实宿主集成用例**：官方 `SandboxPolicyService` 在场时 `zg --status` 请求带 `workspaceRoot = 会话 cwd`；服务缺席时不带字段且命令照常执行；`zg --server on` 拉起 daemon 时刻意不带会话策略（Landlock 进程不可逆，单例 daemon 不能被某个会话的边界圈住）。设置卡重建路径另补一条「不带策略」的负断言。`devDependencies` 增 `@deepseek-ai/dsh-sandbox-policy@0.2.3-alpha.3`（仅测试用）。
+
+### Changed
+
+- **`shell-facts` 的索引检索判据从 `zg --rg` 改为 `zg --hybrid`**：`--rg` 是穷举/文件发现通道，不会出现在索引通道的检索里；旧写法在缺席分支永远 undefined、就绪分支从未跑到过，是潜伏的错判据。
+
 ## 0.1.22
 
 Moved to the shared 0.3.1 runtime entry points (`./tool` / `./client`) and rebuilt the host through `toolImportTransform` (the client still externalises `/client`). Path validation/normalisation (`assertAbsoluteRoot`, `normalizeAbsolutePath`), `shq` and `versionAtLeast` now come from shared; `lib/cli.ts` keeps only the message-table adapters, and the win32 path regressions move to a dedicated test. Remote readers use shared `parseOrThrow` / `remoteMounterOf`; the settings card uses `useCardDraft`. `@deepseek-ai/dsh-fs-patch` and `@rolldown/plugin-transform-imports` were added to devDependencies (peer window kept in step). The root-session key now follows `parentSession` only when `origin` is `subagent`; side sessions and ordinary forks keep their own quota. The zg 0.3.x contract and the tool surface are unchanged.

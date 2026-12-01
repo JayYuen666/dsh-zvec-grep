@@ -12,8 +12,8 @@
 //      transport 档选传输：auto = daemon 就绪走 MCP（HTTP 直调守护进程，见
 //      lib/daemon-client.ts）、缺席落回 CLI；cli = 恒 CLI spawn；mcp = 恒 MCP、daemon 缺席
 //      由插件拉起。CLI spawn 的 --mode 取部署值 clientMode（缺省 auto：守护进程就绪走
-//      server、缺席由 zg 静默落回 direct），故本包另按 TTL 缓存 `zg --server status
-//      --check-ready` 的退出码，把这一档显式化并统一处理 refresh=background（见
+//      server、缺席由 zg 静默落回 direct），故本包另按 TTL 缓存一次对 daemonUrl 的
+//      MCP initialize HTTP 握手结果，把这一档显式化并统一处理 refresh=background（见
 //      createZgServerGate 与 backgroundSupportFor）。
 //   3. 注册 systemPrompt 硬规则段（routing，order 1550）+ tools.guard 安全兜底
 //      + search-first 门禁（工作区已建索引时 grep/rg 前必须先 zg_search，
@@ -140,6 +140,9 @@ import type { PathPlatform } from "./lib/platform.ts";
 // 活跃重建的统一状态源：占位互斥、作业 id 补写时机、等待者唤醒都在这一层。
 import { createRebuildRegistry } from "./lib/rebuild-state.ts";
 import type { ActiveRebuild, RebuildRegistry } from "./lib/rebuild-state.ts";
+// 守护进程就绪探测：对 daemonUrl 的 MCP initialize HTTP 握手（独立于 CLI 沙箱 PID 可见性）。
+import { createZgServerGate } from "./lib/server-probe.ts";
+import type { ZgServerGate } from "./lib/server-probe.ts";
 // 沙箱策略随会话下发：解析、并进 shell 请求、降级尾注三件事同住一层（issue #4）。
 import { sandboxPolicyNote, sandboxPolicyOf, withSandboxPolicy } from "./lib/sandbox-policy.ts";
 // zg 结构化失败的识别层：错误文案与「要不要排队等锁」两条路径同源于此。
@@ -809,86 +812,11 @@ function createZgVersionGate(
 // 存在**。旧版本把这一整档能力差摊成了「检索超时给 5 分钟」和「改动搜不到」两条使用限制，
 // 却没有任何一处告诉使用者症结在哪。
 //
-// 就绪判据取上游自己的退出码：`zg --server status --check-ready` 就绪时正常退出、未就绪时
-// 以「Error: server is not ready」非零退出（实测原文；main 统一按退出码 1）。
-// 读 stdout 文本不行——那里是给人看的状态表，格式不在本包的依赖契约里。
+// 就绪判据、缓存与 HTTP 握手住在 lib/server-probe.ts（对 daemonUrl 的 MCP initialize
+// 握手；401/网络错/超时/非 200 一律未就绪）。这里只保留消费方与失败语义。
 //
 // **探测失败一律按未就绪**，且绝不影响别的通道：daemon 起不来时 `wait`/`off` 与穷举检索照旧
 // 能用，本包只是不再接受 `background` 这一档，并把这件事说清楚。
-
-/** 就绪态缓存时长：daemon 可被随时 `zg --server on/off` 起停，比版本探测勤得多。 */
-const SERVER_READY_TTL_MS = 60_000;
-/** 探测自身超时：`zg --server status` 是纯读，不该借检索超时。 */
-const SERVER_READY_PROBE_TIMEOUT_MS = 10_000;
-/** 就绪探测命令行（0.3.0 旗标形态）：`--check-ready` 把「就绪与否」表达成退出码。 */
-const SERVER_READY_COMMAND = "zg --server status --check-ready";
-
-/** 守护进程就绪门槛的执行上下文。 */
-interface ZgServerGate {
-  /** 就绪返回 true；未就绪、探测不出来、zg 没装都返回 false。**从不抛错**。 */
-  ready: () => Promise<boolean>;
-  /** 清空就绪缓存：插件自启 daemon 后立即重探，不等 TTL 走完。 */
-  invalidate: () => void;
-}
-
-/** 探一次守护进程就绪态：退出码 0 = 就绪。任何异常与非零退出都算未就绪。
- *  注：插件自启的 daemon 带自生成 token，探测命令必须带上同一枚，否则 401 会被
- *  误读成「未就绪」并触发重复拉起。 */
-async function probeServerReady(
-  host: HostCtx,
-  config: Config,
-  tokenOf: () => string | undefined,
-): Promise<boolean> {
-  try {
-    const token = tokenOf();
-    const env = zgEnv(config, token === undefined ? undefined : { ZVEC_GREP_SERVER_TOKEN: token });
-    // workdir 取系统临时目录：与工作区无关的纯读探测，不该因为某个会话的目录不存在而失败。
-    const spec = host.shell.resolve({
-      command: SERVER_READY_COMMAND,
-      workdir: tmpdir(),
-      timeoutMs: SERVER_READY_PROBE_TIMEOUT_MS,
-      stdoutMaxBytes: config.stdoutMaxBytes,
-      ...(env ? { env } : {}),
-    });
-    const execution = await host.shell.execute(spec);
-    const result = await execution.result();
-    return result.exitCode === 0;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * 建这道门槛。缓存挂闭包（随 apply 生死），TTL 到期后重探。
- *
- * **并发不合并**：两条检索同时撞上 TTL 边界会各探一次，多起一发纯读进程而已——
- * 换来的是没有「在途 Promise 该不该共享」这层状态可测（与版本下限同一种做法）。
- */
-function createZgServerGate(
-  host: HostCtx,
-  config: Config,
-  tokenOf: () => string | undefined,
-): ZgServerGate {
-  let cachedAt = 0;
-  let cachedReady = false;
-  let probed = false;
-  return {
-    async ready(): Promise<boolean> {
-      const now = Date.now();
-      if (probed && now - cachedAt < SERVER_READY_TTL_MS) {
-        return cachedReady;
-      }
-      cachedReady = await probeServerReady(host, config, tokenOf);
-      cachedAt = now;
-      probed = true;
-      return cachedReady;
-    },
-    invalidate(): void {
-      probed = false;
-      cachedReady = false;
-    },
-  };
-}
 
 /**
  * 插件侧的 daemon 生命周期（transport=mcp 那一档用）。
@@ -898,10 +826,10 @@ function createZgServerGate(
  * 才是用户显式同意过的行为。
  *
  * token 纪律：只在插件自启时生成（crypto.randomBytes），持久化到 `<ZVEC_GREP_HOME 或
- * ~/.zvec-grep>/dsh-zvec-grep.token`（0600）；同一枚经 env 喂给所有 CLI lane 子进程（含探测）、
- * 经 Bearer 喂给 MCP 调用——四路必须同源，否则 CLI 走 server 模式就会撞 401。重启时从该文件
- * 读回复用，文件丢失才是需要手工收尾的已知形态。用户自己起的 daemon（默认无鉴权）本插件不生成、
- * 不下发任何 token。
+ * ~/.zvec-grep>/dsh-zvec-grep.token`（0600）；同一枚经 env 喂给所有 CLI lane 子进程、
+ * 经 Bearer 喂给就绪探测（HTTP initialize）与 MCP 调用——四路必须同源，否则 CLI 走 server
+ * 模式与探测/MCP 都会撞 401。重启时从该文件读回复用，文件丢失才是需要手工收尾的已知形态。
+ * 用户自己起的 daemon（默认无鉴权）本插件不生成、不下发任何 token。
  */
 interface DaemonHandle {
   /** 仅插件自启 daemon 后非空；CLI lane env 与 MCP Bearer 同源。 */
@@ -3297,7 +3225,7 @@ function apply(ctx: Context, config: Config): void {
   const daemonUrl = readDaemonUrl(config.daemonUrl, localeMessages());
   const tokenFile = tokenFilePath();
   const versionGate = createZgVersionGate(host, config, tokenOf);
-  const serverGate = createZgServerGate(host, config, tokenOf);
+  const serverGate = createZgServerGate(daemonUrl, tokenOf);
   const runtime: PluginRuntime = {
     host,
     platform,
