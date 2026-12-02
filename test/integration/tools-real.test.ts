@@ -140,13 +140,16 @@ describe.skipIf(!zgAvailable())("真实宿主：工具执行面", () => {
       cleanup();
     }
   });
+
   describe("真实宿主：工具注册与官方参数表子集", () => {
     it("三个工具经官方注册入口登记，且参数表过官方 JSON Schema 子集校验", async () => {
       const host = await startHost();
       try {
         const names = host.ctx.tools.getAll().map((row) => row.name);
+
         // 契约是「登记这三枚、且只有这三枚」；登记顺序不是本用例的承诺（顺序变了不该红）。
         expect(names.toSorted()).toStrictEqual(["zg_index", "zg_search", "zg_status"]);
+
         for (const name of names) {
           const definition = host.ctx.tools.get(name);
           assert.ok(definition !== undefined, name);
@@ -164,6 +167,7 @@ describe.skipIf(!zgAvailable())("真实宿主：工具执行面", () => {
         const search = searchTool.parameters as {
           properties: Record<string, { enum?: string[]; items?: { enum?: string[] } }>;
         };
+
         expect(search.properties["preview"]?.enum).toStrictEqual([
           "none",
           "short",
@@ -206,6 +210,7 @@ describe.skipIf(!zgAvailable())("真实宿主：工具执行面", () => {
         assert.ok(!outcome.isError, host.textOf(outcome));
         // 版本探测之外的第一条前台请求就是这次检索。
         const call = firstCall(host, "zg --rg");
+
         expect(call.spec.command).toContain("--limit 3");
         expect(call.spec.timeoutMs).toBe(4321);
         expect(call.spec.stdoutMaxBytes).toBe(400_000);
@@ -224,6 +229,7 @@ describe.skipIf(!zgAvailable())("真实宿主：工具执行面", () => {
       try {
         const outcome = await host.call("zg_status", {}, host.agentOf(ws));
         assert.ok(!outcome.isError, host.textOf(outcome));
+
         // 真 zg 在未建索引的工作区上打的原文。
         expect(host.textOf(outcome)).toContain(NOT_CONFIGURED);
         expect(host.textOf(outcome)).toContain(".zvec-grep/index");
@@ -239,12 +245,15 @@ describe.skipIf(!zgAvailable())("真实宿主：工具执行面", () => {
         const outcome = await host.call("zg_search", { query: "authService" }, host.agentOf(ws));
         assert.ok(!outcome.isError, host.textOf(outcome));
         const text = host.textOf(outcome);
+
         expect(text).toContain("穷举词法检索");
         // 真 rg 的输出（含相对路径与带行号的源码行）必须原样到模型眼前。
         expect(text).toContain("auth.ts");
+
         assert.match(text, /1:\s*export function authService/u);
         // 命令侧：0.3.0 顶层 --rg 在（自动改道就是穷举通道），索引侧旗标不在。
         const call = firstCall(host, "zg --rg");
+
         expect(call.spec.command).toContain("'authService'");
         expect(call.spec.command).not.toContain("--preview");
         expect(call.spec.command).not.toContain("--refresh");
@@ -264,6 +273,7 @@ describe.skipIf(!zgAvailable())("真实宿主：工具执行面", () => {
         assert.ok(!outcome.isError, host.textOf(outcome));
         // workspace() 不预建索引 ⇒ 自动改道穷举通道（0.3.0 顶层 --rg）；--mode direct 照旧透传。
         const call = firstCall(host, "zg --rg");
+
         expect(call.spec.command).toContain("--mode direct");
       } finally {
         await host.dispose();
@@ -277,10 +287,13 @@ describe.skipIf(!zgAvailable())("真实宿主：工具执行面", () => {
         const outcome = await host.call("zg_status", { checkReady: true }, host.agentOf(ws));
         assert.ok(!outcome.isError, host.textOf(outcome));
         const text = host.textOf(outcome);
+
         // 真 zg：未就绪时 stdout 仍是那份完整报告，退出码才表达「未就绪」。
         expect(text).toContain(NOT_CONFIGURED);
+
         // 本包把它翻成结论，并且保留原始失败文本（detail）供排查。
         assert.match(text, /未就绪|not ready/iu);
+
         // 0.3.0 的未就绪报告是四字段布局（0.2.2 的「Next: …」指引行已不存在）。
         expect(text).toContain(NOT_CONFIGURED);
       } finally {
@@ -306,6 +319,7 @@ describe.skipIf(!zgAvailable())("真实宿主：工具执行面", () => {
         assert.ok(!outcome.isError, host.textOf(outcome));
         // 设置卡默认值逐字出现在命令行上（不是「任一 local 模型」那种放过）。
         const call = firstCall(host, INDEX_CALL_PREFIX);
+
         expect(call.spec.command).toContain(`--embedding '${DEFAULT_EMBEDDING}'`);
       } finally {
         await host.dispose();
@@ -342,7 +356,9 @@ describe.skipIf(!zgAvailable())("真实宿主：工具执行面", () => {
           host.agentOf(ws),
         );
         assert.ok(outcome.isError);
+
         expect(host.textOf(outcome)).toContain(MISSING_IGNORE);
+
         // 一条 zg 都不该起来（起了一次就是一次被弄坏的工作区）。
         expectNoCommand(host, INDEX_CALL_PREFIX);
       } finally {
@@ -361,6 +377,7 @@ describe.skipIf(!zgAvailable())("真实宿主：工具执行面", () => {
         );
         assert.ok(!outcome.isError, host.textOf(outcome));
         const call = firstCall(host, INDEX_CALL_PREFIX);
+
         expect(call.spec.command).toContain("--ignore-file '.zvecignore'");
       } finally {
         await host.dispose();
@@ -383,6 +400,7 @@ describe.skipIf(!zgAvailable())("真实宿主：工具执行面", () => {
         );
         assert.ok(!outcome.isError, host.textOf(outcome));
         const call = firstCall(host, INDEX_CALL_PREFIX);
+
         expect(call.spec.command).toContain(`--ignore-file '${outside}'`);
       } finally {
         await host.dispose();
@@ -399,6 +417,7 @@ describe.skipIf(!zgAvailable())("真实宿主：工具执行面", () => {
           host.agentOf(ws),
         );
         assert.ok(outcome.isError);
+
         expect(host.textOf(outcome)).toContain("nope.ignore");
         // 后台路径连作业都不该起（预检在 spawnIndexWrite 的命令构造之前）。
         expect(host.ctx.jobs.list()).toStrictEqual([]);
@@ -420,10 +439,12 @@ describe.skipIf(!zgAvailable())("真实宿主：工具执行面", () => {
           host.agentOf(ws),
         );
         assert.ok(outcome.isError, host.textOf(outcome));
+
         expect(host.textOf(outcome)).toContain("drop 与这些索引侧参数互斥");
         expect(host.textOf(outcome)).toContain("ignoreFiles");
         // 绝不是那句存在性误拒（预检被 drop 跳过，没读 ignoreFiles）。
         expect(host.textOf(outcome)).not.toContain(MISSING_IGNORE);
+
         // 没有任何 `zg index` 命令被构造出去（版本下限的探测调用不算——它在占位之前）。
         expectNoCommand(host, INDEX_CALL_PREFIX);
       } finally {
@@ -451,9 +472,11 @@ describe.skipIf(!zgAvailable())("真实宿主：工具执行面", () => {
           );
           assert.ok(outcome.isError, host.textOf(outcome));
           const text = host.textOf(outcome);
+
           expect(text).toContain(name);
           // 与"不存在"共用那句「不是一份存在且当前进程可读的文件」文案（点名成因覆盖面）。
           expect(text).toContain("存在且当前进程可读");
+
           // 一条 zg 都不该起来（起了一次就是一次被弄坏的工作区）。
           expectNoCommand(host, INDEX_CALL_PREFIX);
         } finally {
@@ -487,12 +510,15 @@ describe.skipIf(!zgAvailable())("真实宿主：工具执行面", () => {
         // 真 zg 0.3.0 的索引检索输出形状：#N 路径:行号 头行（组头与 hits 计数行已不存在）。
         assert.match(text, /#\d+ .+:\d+/u);
         assert.ok(!text.includes("matchedBy="), "0.3.0 头行没有 matchedBy=");
+
         // 摘要行由本包从真输出里解析出来（0.3.0 只剩去重位置数这一维）。
         expect(text).toContain("命中摘要");
         expect(text).toContain("去重后 1 个不同位置");
         // 走的是索引通道：没有改道声明，也没有 --rg。
         expect(text).not.toContain("穷举词法检索");
+
         const call = firstCall(fresh, "zg --hybrid=");
+
         expect(call.spec.command).not.toContain("--rg");
         expect(call.spec.command).toContain("--refresh wait");
       } finally {
@@ -511,15 +537,18 @@ describe.skipIf(!zgAvailable())("真实宿主：工具执行面", () => {
         const agent = host.agentOf(ws);
         const before = await host.call("zg_search", { query: "authService" }, agent);
         assert.ok(!before.isError, host.textOf(before));
+
         expect(host.textOf(before)).toContain("穷举词法检索");
 
         const built = await host.call("zg_index", { confirm: true }, agent);
         assert.ok(!built.isError, host.textOf(built));
         const index = firstCall(host, INDEX_CALL_PREFIX);
+
         expect(index.spec.command).toContain("--embedding");
 
         const after = await host.call("zg_search", { query: "authService" }, agent);
         assert.ok(!after.isError, host.textOf(after));
+
         // 索引已在盘上：不再改道穷举，陈旧的负向声明随失效一并消失。
         expect(host.textOf(after)).not.toContain("穷举词法检索");
         expect(host.textOf(after)).not.toContain("尚无 zg 索引");
@@ -576,9 +605,12 @@ describe.skipIf(!zgAvailable())("真实宿主：工具执行面", () => {
           // 索引通道检索：ensure 走真自启，命令必须带上 daemonUrl 的 host:port。
           const search = await host.call("zg_search", { query: "authService" }, agent);
           assert.ok(!search.isError, host.textOf(search));
+
           expect(host.textOf(search)).toMatch(/#\d+ .+:\d+/u);
+
           const starts = commandsSent(host, "zg --server on");
           assert.equal(starts.length, 1, "自启一次");
+
           expect(starts[0]).toContain(`--listen ${new URL(daemonUrl).host}`);
 
           // 前台管理命令必须带同一枚 token：真实 daemon 在场时它们走 server 模式。
@@ -590,6 +622,7 @@ describe.skipIf(!zgAvailable())("真实宿主：工具执行面", () => {
           // 卸载插件：卸载效应用同一枚 token 停掉自己拉起的 daemon。
           await host.unload();
           const stopped = await zgStatus(home);
+
           expect(stopped).toContain("stopped");
         } finally {
           await host.dispose();
@@ -625,7 +658,9 @@ describe.skipIf(!zgAvailable())("真实宿主：工具执行面", () => {
 
           // 由**启动方**卸载：停 daemon 成功并清理 token 文件；重启方不擅自停别人的 daemon。
           await first.unload();
+
           await expect(zgStatus(home)).resolves.toContain("stopped");
+
           assert.equal(await readPersistedToken(tokenFile), undefined, "停成功后清理 token 文件");
         } finally {
           await first.dispose();
@@ -643,6 +678,7 @@ describe.skipIf(!zgAvailable())("真实宿主：工具执行面", () => {
       try {
         const outcome = await host.call("zg_status", { root: stranger }, host.agentOf(mine));
         assert.ok(outcome.isError);
+
         expect(host.textOf(outcome)).toContain("未获授权");
       } finally {
         await host.dispose();

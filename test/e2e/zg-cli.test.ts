@@ -223,7 +223,9 @@ describe.skipIf(!zgAvailable())("点对点：本包构造的命令行 vs 真 zg 
     // 比较必须走逐段数值（versionAtLeast），不能用字符串字典序——"0.10.0" < "0.2.2"。
     const parsed = parseZgVersion(raw);
     assert.ok(parsed !== undefined, `读不懂 zg --version 原文：${raw}`);
+
     expect(tooOldZgVersion(raw)).toBeUndefined();
+
     const minimum = parseZgVersion(MINIMUM_ZG_VERSION);
     assert.ok(minimum !== undefined, MINIMUM_ZG_VERSION);
     assert.ok(versionAtLeast(parsed, minimum), `装了 ${raw.trim()}，阈值 ${MINIMUM_ZG_VERSION}`);
@@ -260,6 +262,7 @@ describe.skipIf(!zgAvailable())("点对点：本包构造的命令行 vs 真 zg 
       `${command}\n${result.stderr}`,
     );
     assert.equal(result.status, 0, `${command}\n${result.stderr}`);
+
     expect(result.stdout).toContain("auth.ts");
   }, 30_000);
 
@@ -270,6 +273,7 @@ describe.skipIf(!zgAvailable())("点对点：本包构造的命令行 vs 真 zg 
     const result = await run(command, own);
     // 未建索引 ⇒ --check-ready 以非零退出码表达「未就绪」，报告仍在 stdout。
     assert.notEqual(result.status, 0, `${command}\n${result.stderr}`);
+
     expect(result.stdout).toContain("Unavailable (index not configured)");
   }, 30_000);
 
@@ -297,6 +301,7 @@ describe.skipIf(!zgAvailable())("点对点：本包构造的命令行 vs 真 zg 
       });
       const result = await run(command, own);
       assert.equal(result.status, 0, `${command}\n${result.stderr}`);
+
       expect(result.stdout).toContain("Workspace index");
     },
     60_000,
@@ -357,9 +362,11 @@ describe.skipIf(!zgAvailable())("点对点：本包构造的命令行 vs 真 zg 
     );
     const fusedResult = await run(fused.command, fusedWs);
     assert.equal(fusedResult.status, 0, `${fused.command}\n${fusedResult.stderr}`);
+
     // detail 档的结构化字段（实测原文：Signature/Range/Status）
     expect(fusedResult.stdout).toContain("Signature:");
     expect(fusedResult.stdout).toContain("Range: 1");
+
     // hitSummary 对 detail 头行（剥尾部 score=）仍能去重
     const summary = hitSummary(fusedResult.stdout, 3, false, messages);
     assert.ok(summary !== null, fusedResult.stdout);
@@ -373,8 +380,10 @@ describe.skipIf(!zgAvailable())("点对点：本包构造的命令行 vs 真 zg 
     );
     const filesResult = await run(filesBuilt.command, ws);
     assert.equal(filesResult.status, 0, `${filesBuilt.command}\n${filesResult.stderr}`);
+
     expect(filesResult.stdout).toContain("auth.ts");
     expect(filesResult.stdout, "-g '*.ts' 过滤生效").not.toContain("notes.md");
+
     assert.ok(!filesBuilt.command.includes("--limit"), "文件清单不发 --limit");
 
     // 索引命令带 --nested-git 被真 zg 接受（0.3.0 新扫描规则）
@@ -382,6 +391,7 @@ describe.skipIf(!zgAvailable())("点对点：本包构造的命令行 vs 真 zg 
     const nested = indexCommand({ root: own, nestedGit: true });
     const nestedResult = await run(nested.command, own);
     assert.equal(nestedResult.status, 0, `${nested.command}\n${nestedResult.stderr}`);
+
     expect(nestedResult.stdout).toContain("Workspace index");
   }, 90_000);
 
@@ -410,8 +420,10 @@ describe.skipIf(!zgAvailable())("点对点：本包构造的命令行 vs 真 zg 
       // `**` 这条宽泛正向规则若排在密钥规则之后会把密钥文件救回索引：真 zg 的求值顺序是全
       // --glob 先于全 --iglob，而密钥规则是本包最后追加的 --iglob。
       const iglobs = built.command.match(/--iglob '[^']*'/gu) ?? [];
+
       expect(iglobs.length).toBeGreaterThan(3);
       expect(iglobs.at(-1)).toContain("id_ed25519");
+
       const result = await run(built.command, own);
       assert.equal(result.status, 0, `${built.command}\n${result.stderr}`);
     },
@@ -431,6 +443,7 @@ describe.skipIf(!zgAvailable())("点对点：本包构造的命令行 vs 真 zg 
       const result = await run(built.command, own);
       assert.equal(result.status, 0, `${built.command}\n${result.stderr}`);
       const status = await run(buildStatusCommand({ root: own }, messages).command, own);
+
       expect(status.stdout).toContain("index not configured");
     },
     60_000,
@@ -448,7 +461,9 @@ describe.skipIf(!zgAvailable())("点对点：本包构造的命令行 vs 真 zg 
       const bad = indexCommand({ root: dir, ignoreFiles: ["does-not-exist.ignore"] });
       const badResult = await run(bad.command, dir);
       assert.equal(badResult.status, 0, `${bad.command}\n${badResult.stderr}`);
+
       expect(badResult.stdout).toContain("ignore-file=does-not-exist.ignore");
+
       // 对照半边：真实存在的忽略文件照常工作（roots 行不带坏路径）。
       const fresh = workspace();
       const good = indexCommand({ root: fresh, ignoreFiles: [GITIGNORE_NAME] });
@@ -461,6 +476,7 @@ describe.skipIf(!zgAvailable())("点对点：本包构造的命令行 vs 真 zg 
 
   it("消息表的占位符与真 zg 的词汇对齐（statusNotReady 的 detail 有去处）", () => {
     const text = MESSAGES.zh.statusNotReady.replace("{root}", ws).replace("{detail}", "detail");
+
     expect(text).toContain("detail");
     expect(text).toContain(ws);
   });
@@ -505,6 +521,7 @@ describe.skipIf(!indexSuiteReady)("点对点：索引检索的输出形状与摘
 
     const summary = hitSummary(result.stdout, 5, false, messages);
     assert.ok(summary !== null, result.stdout);
+
     expect(summary).toContain("去重后 1 个不同位置");
     expect(summary).toContain("命中摘要");
   }, 120_000);
@@ -523,6 +540,7 @@ describe.skipIf(!indexSuiteReady)("点对点：索引检索的输出形状与摘
     assert.match(result.stdout, /^trace: \{/mu);
     const summary = hitSummary(result.stdout, 3, false, messages);
     assert.ok(summary !== null, result.stdout);
+
     expect(summary).toContain("去重后");
   }, 120_000);
 
@@ -541,6 +559,7 @@ describe.skipIf(!indexSuiteReady)("点对点：索引检索的输出形状与摘
     // 同一处位置在两组各出现一次，摘要只算一处。
     const summary = hitSummary(result.stdout, 3, false, messages);
     assert.ok(summary !== null, result.stdout);
+
     expect(summary).toContain("去重后 1 个不同位置");
   }, 120_000);
 
@@ -549,6 +568,7 @@ describe.skipIf(!indexSuiteReady)("点对点：索引检索的输出形状与摘
     const built = indexCommand({ root: dir, rebuild: true });
     const result = await run(built.command, dir);
     assert.equal(result.status, 0, `${built.command}\n${result.stderr}`);
+
     // 0.3.0 真进度行（Scanning — … / Indexing: N/M files / Saving index …）进噪声表：
     // signalStderr 之后一句都不剩。
     expect(signalStderr(result.stderr)).toBe("");
@@ -600,6 +620,7 @@ describe.skipIf(!indexSuiteReady)("点对点：索引检索的输出形状与摘
     }
 
     const bare = await indexSecrets(false);
+
     // 上游默认（排除关着）：正常源码 + secret.P12 两枚进索引（0.3.1 起；0.3.0 是 1 枚）。
     expect(bare.receipt).toContain("2 scanned, 2 added");
     // 进了索引就真检索得到：.P12 的正文在 bare 模式下可取回（上游不再替本包挡）。
@@ -608,6 +629,7 @@ describe.skipIf(!indexSuiteReady)("点对点：索引检索的输出形状与摘
     await expect(searchLiteral(bare.dir, secretMarker)).resolves.not.toContain(secretName);
 
     const guarded = await indexSecrets(true);
+
     // 排除开着（本包默认）：两枚密钥都进不了索引，只剩正常源码一枚——规则是唯一防线，不是死规则。
     expect(guarded.receipt).toContain("1 scanned, 1 added");
     await expect(searchLiteral(guarded.dir, secretMarker)).resolves.not.toContain(secretName);
@@ -657,9 +679,11 @@ describe.skipIf(!indexSuiteReady)("点对点：索引检索的输出形状与摘
     for (const failed of both.filter((outcome) => outcome.status !== 0)) {
       const classified = classifyConcurrentFailure(failed.stderr);
       assert.ok(classified !== null, failed.stderr);
+
       // 0.3.0 没有 DAEMON_LEASE 独立码：锁竞争落在 RESOURCE_BUSY（lock-busy），
       // 远程授权被拒是 PERMISSION_DENIED。本组只可能撞出前者。
       expect(["lock-busy", "permission-denied"]).toContain(classified.kind);
+
       if (classified.kind === "lock-busy") {
         // 占锁方自报的操作名决定「要不要排队等」：不是重建就一等不到头。
         assert.equal(typeof classified.ownerOperation, "string");
@@ -735,6 +759,7 @@ describe.skipIf(!zgAvailable())(
         timeoutMs: 15_000,
       });
       assert.equal(result.isError, false, result.text);
+
       // server_status 的应答是 daemon 自述 JSON（version/uptime/队列计数），无检索语义。
       expect(result.text).toContain('"version"');
       expect(result.text).toContain('"queued_jobs"');

@@ -328,7 +328,9 @@ describe("发布形态", () => {
   it("files 覆盖全部入口目标（换个发布器也不会发出悬空入口）", async () => {
     const { manifest, shipped } = await readSurface();
     const targets = entryFiles(manifest);
+
     expect(targets.length, "入口面不该是空的").toBeGreaterThan(0);
+
     for (const target of targets) {
       expect(
         shipped.has(asRelative(target.file)),
@@ -343,6 +345,7 @@ describe("发布形态", () => {
     const offenders = entryFiles(manifest)
       .filter((target) => isSourceEntry(target.file))
       .map((target) => `${target.label}: ${target.file}`);
+
     expect(offenders).toStrictEqual([]);
   });
 
@@ -397,7 +400,9 @@ describe("发布形态", () => {
     const exact = (manifest.files ?? []).filter(
       (entry) => !entry.includes("*") && entry.includes("."),
     );
+
     expect(exact.length, "本包的 files 里应当有精确文件名条目可供验证").toBeGreaterThan(0);
+
     for (const entry of exact) {
       expect(shapeOf(entry), `${entry} 应归类为精确文件名并携带完整文件名`).toStrictEqual({
         kind: "exact",
@@ -419,7 +424,9 @@ describe("发布形态", () => {
     const docs = rootEntries
       .filter((name) => name.endsWith(".md") && name !== "SECURITY.md")
       .toSorted();
+
     expect(docs.length, "包根至少该有一份 .md").toBeGreaterThan(0);
+
     for (const doc of docs) {
       expect(shipped.has(doc), `${doc} 不在发布面：写进 files，或确认它本就不该随包发`).toBe(true);
     }
@@ -429,6 +436,7 @@ describe("发布形态", () => {
     // 期望独立写死：入口一旦补上 types，声明文件就是消费方 tsc 直接读的那批文件。
     const artifacts = ["host.js", "dist/x.mjs", "dist/x.cjs", "dist/host.d.ts", "dist/x.d.mts"];
     const notArtifacts = ["host.ts", "dist/host.d.ts.map", MANIFEST_FILE, "README.md"];
+
     // 收集式断言：失败时报告的是「哪几个文件判错」，而不是一句没有对象的 toBe(false)。
     expect(artifacts.filter((file) => !isArtifactFile(file))).toStrictEqual([]);
     expect(notArtifacts.filter((file) => isArtifactFile(file))).toStrictEqual([]);
@@ -441,7 +449,9 @@ describe("发布形态", () => {
     // 安装布局外泄，也让同一份源码在不同机器上产出不同字节。
     const { shipped } = await readSurface();
     const artifacts = [...shipped].filter((file) => isArtifactFile(file)).toSorted();
+
     expect(artifacts.length, "至少要扫到一枚产物，否则这道门是空转的").toBeGreaterThan(0);
+
     const texts = await Promise.all(
       artifacts.map(async (file) => ({
         file,
@@ -503,6 +513,7 @@ describe("宿主依赖的版本形状（升级防线）", () => {
     const leaked = Object.keys(manifest.dependencies ?? {}).filter((name) =>
       name.startsWith("@deepseek-ai/"),
     );
+
     expect(leaked, "这些宿主包会随本包装进 profile，物化出第二份实例").toStrictEqual([]);
   });
 
@@ -519,6 +530,7 @@ describe("宿主依赖的版本形状（升级防线）", () => {
     const ranged = Object.entries(manifest.devDependencies ?? {}).filter(
       ([name, range]) => name.startsWith(DSH_PREFIX) && !isExactVersion(range),
     );
+
     expect(ranged, "这些 dsh-* 开发依赖没有精确钉住版本").toStrictEqual([]);
   });
 
@@ -551,9 +563,12 @@ describe("宿主依赖的版本形状（升级防线）", () => {
     const dshDev = Object.entries(manifest.devDependencies ?? {}).filter(([name]) =>
       name.startsWith(DSH_PREFIX),
     );
+
     expect(dshDev.length, "至少要钉住一枚 dsh-* 开发依赖，否则这条是空转").toBeGreaterThan(0);
+
     const baseline = dshDev[0]?.[1];
     const drifted = dshDev.filter(([, range]) => range !== baseline);
+
     expect(drifted, `这些 dsh-* 与 ${baseline} 不同版本`).toStrictEqual([]);
   });
 
@@ -563,10 +578,13 @@ describe("宿主依赖的版本形状（升级防线）", () => {
     // plugin-compatibility 里 engines.dsh 存在即独判），所以这一位是发布元数据的含义问题。
     const { manifest } = await readSurface();
     const bare = manifest.peerDependencies?.["@deepseek-ai/dsh"] ?? "";
+
     expect(bare, "裸 dsh 的 peer 缺失：支持窗口就失去基准了").toMatch(/^\^/u);
+
     const offPolicy = Object.entries(manifest.peerDependencies ?? {}).filter(
       ([name, range]) => name.startsWith(DSH_PREFIX) && range !== bare,
     );
+
     expect(offPolicy, "这些 dsh-* peer 与裸 dsh 不是同一条范围").toStrictEqual([]);
   });
 });
@@ -594,7 +612,9 @@ describe("注释与文档没有内部指涉", () => {
   it("源码与文档的注释里没有日期", async () => {
     const collected = await collectSources(pkgDir, "");
     const sources = collected.toSorted();
+
     expect(sources.length, "至少要扫到源码文件").toBeGreaterThan(0);
+
     const texts = await Promise.all(
       sources.map(async (file) => ({
         file,
@@ -628,6 +648,7 @@ describe("harnessError 是宿主那一份（错误码靠 instanceof 才到得了
     const specifiers = new Set(
       Array.from(code.matchAll(/\bfrom\s*"(?<spec>[^"]+)"/gu), (found) => found.groups?.["spec"]),
     );
+
     expect(specifiers.has("@deepseek-ai/dsh-error")).toBe(true);
   });
 
@@ -640,12 +661,15 @@ describe("harnessError 是宿主那一份（错误码靠 instanceof 才到得了
     const { ZgToolError, ZG_TOOL_ERROR_CODES } = await import("../lib/zg-tool-error.ts");
     const { HarnessError } = await import("@deepseek-ai/dsh-error");
     const error = new ZgToolError(ZG_TOOL_ERROR_CODES.versionTooOld, "太旧了");
+
     expect(error).toBeInstanceOf(HarnessError);
     expect((error as { code?: string }).code).toBe("ZG_VERSION_TOO_OLD");
     // name 报自己的类名：宿主把它写进 ToolFailure.info.name，取父类名会让「哪个插件错的」丢失。
     expect(error.name).toBe("ZgToolError");
+
     // 码表里两个键给同一个串，等于「按码判读」有两个来源：消费方分不出它们。
     const values = Object.values(ZG_TOOL_ERROR_CODES);
+
     expect(new Set(values).size).toBe(values.length);
   });
 });
@@ -751,6 +775,7 @@ describe("发布态运行期依赖（装出去之后才炸的那一类）", () =
         imports: [...expected],
       });
     }
+
     // 负例：普通第三方与相对路径都不属于宿主包。
     expect([...valueImportedHostPackages('import { z } from "zod";')]).toStrictEqual([]);
     expect([...valueImportedHostPackages('import x from "./local.js";')]).toStrictEqual([]);
@@ -765,7 +790,9 @@ describe("发布态运行期依赖（装出去之后才炸的那一类）", () =
     // 判断时取「shared 产物实际值导入」这一集合，而不是 shared 声明的 peer 全集：后者含纯类型上
     // 的成员，本包不引就不该钉，否则这道门会把人推向为用不到的包付一次导入。
     const artifacts = await sharedArtifacts();
+
     expect(artifacts.length, "至少要扫到 shared 的一枚产物，否则这道门是空转的").toBeGreaterThan(0);
+
     const needed = new Set<string>();
     for (const text of await Promise.all(artifacts.map((file) => readFile(file, "utf8")))) {
       for (const name of valueImportedHostPackages(text)) {
@@ -792,6 +819,7 @@ describe("发布态运行期依赖（装出去之后才炸的那一类）", () =
     const missing = [...needed]
       .filter((name) => !provided.has(name) && !shippedByShared.has(name))
       .toSorted();
+
     expect(
       missing,
       `这些宿主包是 shared 产物的运行期值导入，本包没提供：装出去即 ERR_MODULE_NOT_FOUND`,
@@ -813,9 +841,11 @@ describe("产物值导入的宿主包必须是非 optional 的 peer", () => {
     // 伞根 node_modules 里有那份包，把问题盖住了。
     const code = await readFile(path.join(pkgDir, "host.js"), "utf8");
     const imported = valueImportedHostPackages(code);
+
     expect(imported.size, "产物里一枚宿主包都没抓到：这道门在空转，判据本身要复核").toBeGreaterThan(
       0,
     );
+
     const { manifest } = await readSurface();
     const optional = new Set(
       Object.entries(manifest.peerDependenciesMeta ?? {})
@@ -823,6 +853,7 @@ describe("产物值导入的宿主包必须是非 optional 的 peer", () => {
         .map(([name]) => name),
     );
     const offenders = [...imported].filter((name) => optional.has(name)).toSorted();
+
     expect(
       offenders,
       "这些包在产物里是值导入、却标了 optional peer：npm 不会替我们装，装出去就 ERR_MODULE_NOT_FOUND",
@@ -863,18 +894,25 @@ function repoSlug(url: string): string {
 describe("发布元数据那一栏（npm 页面与搜索读的是这些）", () => {
   it("描述、关键词、许可与作者齐备", async () => {
     const { manifest } = await readSurface();
+
     expect(
       manifest.description?.trim(),
       "description 不能是空的：那是 npm 搜索结果里的一行",
     ).not.toBe("");
     expect(manifest.license, "license 字段必须写着 MIT：LICENSE 本体是 MIT").toBe("MIT");
+
     // 两种合法形态都收：字符串，或 npm 的 `{name, url}` 对象（本仓现用后者）。
     const author =
       typeof manifest.author === "string" ? manifest.author : (manifest.author?.name ?? "");
+
     expect(author.trim(), "author 不能是空的：LICENSE 的版权行指着它").not.toBe("");
+
     const keywords = manifest.keywords ?? [];
+
     expect(keywords.length, "keywords 不能是空的：npm 的分类与检索按它索引").toBeGreaterThan(0);
+
     const blank = keywords.filter((word) => word.trim() === "");
+
     expect(blank, "有关键词是空串").toStrictEqual([]);
   });
 
@@ -889,14 +927,19 @@ describe("发布元数据那一栏（npm 页面与搜索读的是这些）", () 
       homepage: repoSlug(manifest.homepage ?? ""),
     };
     const missing = Object.entries(slugs).filter(([, slug]) => slug === "");
+
     expect(missing, "有指涉没写仓库地址").toStrictEqual([]);
+
     const distinct = [...new Set(Object.values(slugs))];
+
     expect(
       distinct,
       `三处指涉不同源：repository=${slugs.repository} bugs=${slugs.bugs} homepage=${slugs.homepage}`,
     ).toStrictEqual([distinct[0]]);
+
     const tail = (manifest.name ?? "").split("/").pop() ?? "";
     const repos = (distinct[0] ?? "").split("/").pop() ?? "";
+
     expect(repos, `三处指涉的仓库名该等于包名尾段 ${tail}`).toBe(tail);
   });
 });

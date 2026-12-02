@@ -99,8 +99,11 @@ function headOf(text: string): string {
 describe("两份 README 的宿主支持窗口与 manifest 同源", () => {
   it("badge 与两份文档的两条窗口声明都取自 engines.dsh", async () => {
     expect(ENGINES_DSH, "package.json 缺 engines.dsh：README 窗口门失去基准").toMatch(/^\^/u);
+
     const arms = ENGINES_DSH.split("||").map((arm) => arm.trim());
+
     expect(arms.length, "engines.dsh 至少要有一条宿主线").toBeGreaterThan(0);
+
     // shields.io 静态 badge 的编码：`^` 是 %5E，字面连字符写成 `--`；badge 只放第一条线。
     const badgeRange = encodeURIComponent(arms[0] ?? "").replaceAll("-", "--");
     const [english, chinese] = await readDocs();
@@ -117,8 +120,10 @@ describe("两份 README 的宿主支持窗口与 manifest 同源", () => {
         text.split(ENGINES_DSH).length - 1,
         `${name} 里 ${ENGINES_DSH} 应出现至少两次（宿主窗口与 peer 各一次）`,
       ).toBeGreaterThanOrEqual(2);
+
       // 全文的 caret 范围必须恰好是这两条：旧值即使与新值并存也会被这一条点出来。
       const ranges = Array.from(text.matchAll(/\^0\.2\.[0-9A-Za-z.-]+/gu), (hit) => hit[0]);
+
       expect(new Set(ranges), `${name} 里还留着 engines.dsh 之外的支持窗口`).toStrictEqual(
         new Set(arms),
       );
@@ -136,8 +141,11 @@ describe("两份 README 的宿主支持窗口与 manifest 同源", () => {
 describe("发布说明覆盖当前发布版本", () => {
   it("顶部有与 package.json version 对应的二级标题", async () => {
     const version = typeof manifest.version === "string" ? manifest.version : "";
+
     expect(version, "package.json 缺 version").toMatch(/^\d+\.\d+\.\d+/u);
+
     const changelog = await readDoc("CHANGELOG.md");
+
     expect(
       changelog.split(/\r?\n/u),
       `CHANGELOG.md 缺 ## ${version} 段落：发布物会带着上一版的说明出去`,
@@ -154,15 +162,21 @@ describe("中英 README 结构对等", () => {
     ];
     for (const [name, text] of docs) {
       const lines = text.split("\n");
+
       expect(lines[0], `${name} 的首行该是居中 logo 块，与兄弟仓的视觉头一致`).toBe(
         HEAD_FIRST_LINE,
       );
+
       const head = headOf(text);
+
       expect(head, `${name} 头部缺包名 h1`).toContain(HEAD_H1);
+
       const cross = CROSS_LINKS.find(([doc]) => doc === name)?.[1];
+
       expect(cross, `${name} 该有一条互链判据`).toBeDefined();
       expect(head, `${name} 顶部缺指向 ${cross} 的语言徽章`).toContain(`href="${cross}"`);
     }
+
     expect(
       headingLevels(chinese),
       `中文份的标题骨架与英文份不一致：一侧加了节而另一侧没跟上`,
@@ -205,7 +219,9 @@ describe("两份文档声明的配置表数字与实际 schema 对齐", () => {
   it("字段总数、卡上 volatile 数、非 volatile 部署值数三处都对得上", async () => {
     const [english, chinese] = await readDocs();
     const shape = schemaShape();
+
     expect(shape.total - shape.defaulted, "文档那句说的是「带内置默认值的字段数」").toBe(0);
+
     const claims: readonly {
       readonly label: string;
       readonly zh: RegExp;
@@ -241,6 +257,7 @@ describe("两份文档声明的配置表数字与实际 schema 对齐", () => {
         [DOC_EN, english, claim.en],
       ] as const) {
         const declared = pattern.exec(text)?.groups?.["count"];
+
         expect(declared, `${name} 里读不到「${claim.label}」那句`).toBeDefined();
         expect(
           Number(declared),

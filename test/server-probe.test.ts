@@ -38,7 +38,9 @@ describe("lib/server-probe", () => {
       () => undefined,
     );
     assert.equal(await gate.ready(), true);
+
     expect(fetchStub).toHaveBeenCalledTimes(2);
+
     assert.match(calls[0]?.body ?? "", /"method":"initialize"/u);
     assert.equal(calls[0]?.headers["mcp-session-id"], undefined);
     assert.match(calls[1]?.body ?? "", /"method":"notifications\/initialized"/u);

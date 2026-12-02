@@ -2,6 +2,17 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The deviations below are deliberate: version headings carry no release date (publish times are recorded by the registry — `npm view <package> time`), and a release may add sections beyond the standard six, such as `Not changed, deliberately` and `Earlier`.
 
+## 0.1.24
+
+shared moves to `^0.3.3` through the catalog (both READMEs and the notices follow); the dev-toolchain catalog and CI move to the current pins (oxfmt 0.81.0 / oxlint 1.96.0 / vite 8.4.1, pnpm 12.25.1).
+
+### Fixed
+
+- **保存成功后清空越界集改为带守卫**：设置卡在写请求在途期间仍可编辑，`useInvalidFields().clear({ guard: invalidAtSubmit })` 按引用判「期间有没有人上报过」——有人报过就整次作废（集合与 `resetToken` 都不动），用户新敲的越界草稿与保存门禁一起保住；没人动过才照旧清空并把数字框重置回已提交值。`<button onClick={state.clear}>` 会传事件对象，所以参数是选项对象而非位置参数。
+
+### Tests
+
+- `test/instance-lock.test.ts` 的单实例锁用例按 shared 0.3.3 的 `claimInstance` 契约拆成两条：`provide` 抛错但锁名随后读得到（被另一份抢走）→ 让路；`provide` 抛错且锁名读不到（fiber 已 dispose / 键非法）→ 原样上抛，异常实例保持同一性，不把整份插件安静关掉。
 ## 0.1.23
 
 ### Fixed

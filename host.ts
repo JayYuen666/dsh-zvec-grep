@@ -2110,6 +2110,7 @@ const MAX_UNLOCK_SESSIONS = 256;
 function noExpiry(): undefined {
   // `void 0`：回调必须交回 undefined 表示「永不过期」，而 `return undefined` 与裸 `return`
   // 分别撞基线的 unicorn(no-useless-undefined) 与 eslint(no-useless-return)。
+  // oxlint-disable-next-line eslint/no-void -- 生产侧 no-void 已按 allowAsStatement 开启，这里是唯一同时满足两侧的写法
   return void 0;
 }
 

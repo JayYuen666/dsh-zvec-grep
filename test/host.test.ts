@@ -2179,6 +2179,7 @@ const GROUP_LINE_2 = "-- query 2/2: parse a config file --";
 describe("zg_search 执行", () => {
   let ctx: MockCtx;
   let root: string;
+
   // 整套件共用一枚工作区：它造在 beforeAll，挂不上任何一条用例，由本 describe 自己收。
   beforeAll(() => {
     root = wsForSuite();
@@ -2731,6 +2732,7 @@ describe("zg_search 执行", () => {
 
 describe("zg_index / zg_status 执行", () => {
   let root: string;
+
   // 同上：beforeAll 造的那一枚由本 describe 收尾（onTestFinished 在这一刻没有「当前用例」）。
   beforeAll(() => {
     root = wsForSuite("zvec-index-");
@@ -6645,6 +6647,7 @@ describe("传输判定与 MCP lane", () => {
   // ~/.zvec-grep。套件级目录必须就地配 afterAll 回收（wsForSuite 的文档约束）。
   const suiteHome = wsForSuite("zg-host-home-");
   const previousHome = process.env["ZVEC_GREP_HOME"];
+
   beforeAll(() => {
     process.env["ZVEC_GREP_HOME"] = suiteHome;
   });

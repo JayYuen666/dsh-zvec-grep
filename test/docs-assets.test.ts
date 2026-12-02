@@ -369,6 +369,7 @@ describe("svg poster contract", () => {
   it("every check rejects its own mutation", () => {
     for (const mutation of mutations) {
       const mutated = mutation.change(SAFE_SVG);
+
       expect(mutated).not.toBe(SAFE_SVG);
       expect(svgSourceProblems(mutated)).toStrictEqual([mutation.expected]);
     }
@@ -376,6 +377,7 @@ describe("svg poster contract", () => {
 
   it("poster size and accessibility shell are structural", async () => {
     const source = await readFile(path.join(pkgDir, MUTATION_TARGET), "utf8");
+
     expect(svgSizeProblems(source)).toStrictEqual([]);
     expect(source).toContain(POSTER_ROLE);
     expect(source).toContain(SVG_NAMESPACE);

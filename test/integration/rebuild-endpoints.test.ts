@@ -203,6 +203,7 @@ describe.skipIf(!zgAvailable())("真实宿主：重建读取接口的跨件契�
     try {
       await observe(ws, host);
       const roots = await readRoots(host);
+
       // 观测过的工作区出现在候选里（realpath 兼容 macOS 的 /private 前缀）。
       expect(roots.roots.some((root) => root.endsWith(ws.slice(1)) || root === ws)).toBe(true);
       // 候选只来自本插件自己的数据（不是文件系统扫描）。
@@ -223,14 +224,17 @@ describe.skipIf(!zgAvailable())("真实宿主：重建读取接口的跨件契�
     try {
       await observe(ws, host);
       const started = startedOf(await startRebuild(host, ws));
+
       expect(started.jobId).toBeTypeOf("string");
 
       const { jobId } = started;
       // 官方注册表里真的有这条（kind + label + 运行态都由官方件管）。
       const listed = host.ctx.jobs.list().find((row) => row.id === jobId);
+
       expect(listed?.kind).toBe("zvec-grep-rebuild");
       expect(listed?.label).toContain(REBUILD_COMMAND_PREFIX);
       expect(listed?.label).toContain("--rebuild");
+
       // 后台 spawn 的请求形态：不带 timeoutMs、onExpiry=none（shell 契约：后台不应用超时）。
       const spawn = host.shellCalls.find((row) =>
         row.request.command.startsWith(REBUILD_COMMAND_PREFIX),
@@ -239,11 +243,15 @@ describe.skipIf(!zgAvailable())("真实宿主：重建读取接口的跨件契�
       assert.equal(spawn.request.timeoutMs, undefined);
       assert.equal(spawn.request.onExpiry, "none");
       assert.strictEqual(spawn.request.sandboxPolicy, undefined, "设置卡重建路径不带会话策略");
+
       expect(spawn.spec.workdir).toBe(ws);
 
       const settled = await waitSettled(host, jobId, Date.now() + 60_000);
+
       expect(settled.status).toBe("completed");
+
       assert.equal(settled.exitCode, 0);
+
       // 环形缓冲里两路输出都读得到：stderr 的进度行 + stdout 的统计行（合并投影不许丢任何一路）。
       expect(settled.output).toContain("Scanning");
       expect(settled.output).toContain("Finishing index");
@@ -263,11 +271,16 @@ describe.skipIf(!zgAvailable())("真实宿主：重建读取接口的跨件契�
       await observe(ws, host);
       const { jobId } = startedOf(await startRebuild(host, ws));
       const running = snapshotOf(readStatus(host, jobId));
+
       expect(running.status).toBe("running");
+
       // 再读一次仍是同一条（不是查无此条，也不是另一条）。
       const again = snapshotOf(readStatus(host, jobId));
+
       expect(again.root).toBe(running.root);
+
       const settled = await waitSettled(host, jobId, Date.now() + 60_000);
+
       expect(settled.status).toBe("completed");
     } finally {
       await host.dispose();
@@ -289,10 +302,13 @@ describe.skipIf(!zgAvailable())("真实宿主：重建读取接口的跨件契�
       // 相对路径在服务方法里就被拒，不会落到白名单。
       const relative = refusedOf(await startRebuild(host, "relative/root"));
       assert.equal(relative.status, 400);
+
       expect(host.shellCalls).toHaveLength(before);
+
       const indexSpawns = host.shellCalls.filter((row) =>
         row.request.command.startsWith(REBUILD_COMMAND_PREFIX),
       );
+
       expect(indexSpawns).toStrictEqual([]);
     } finally {
       await host.dispose();
@@ -308,11 +324,13 @@ describe.skipIf(!zgAvailable())("真实宿主：重建读取接口的跨件契�
       await observe(ws, host);
       const first = startedOf(await startRebuild(host, ws));
       const second = startedOf(await startRebuild(host, ws));
+
       expect(second.jobId).toBe(first.jobId);
       expect(second.reused).toBe(true);
       expect(
         host.shellCalls.filter((row) => row.request.command.startsWith(REBUILD_COMMAND_PREFIX)),
       ).toHaveLength(1);
+
       await waitSettled(host, first.jobId, Date.now() + 60_000);
     } finally {
       restore();
@@ -327,6 +345,7 @@ describe.skipIf(!zgAvailable())("真实宿主：重建读取接口的跨件契�
       await observe(ws, host);
       const ghost = refusedOf(readStatus(host, "zvec-grep-rebuild-999"));
       assert.equal(ghost.status, 404);
+
       expect(ghost.error).toContain("历史窗口");
     } finally {
       await host.dispose();
@@ -387,6 +406,7 @@ describe.skipIf(!zgAvailable())("真实宿主：后台重建的生命周期", ()
       // 进程真的起来了（假 zg 把 pid 落地）。
       const pid = await waitForPid();
       assert.ok(Number.isInteger(pid) && pid > 0, pidFile);
+
       expect(host.ctx.jobs.list().some((row) => row.id === jobId)).toBe(true);
 
       // 旧 URL 在**装载态**就是 404：读取接口走的是官方网关，不是本包注册的 webServer 路由。
@@ -404,6 +424,7 @@ describe.skipIf(!zgAvailable())("真实宿主：后台重建的生命周期", ()
       // 模型侧 job_list 看得见结局；环形缓冲也由官方件收。这里钉具体的终态词，而不是 `!= running`：
       // 后者对「名册里查无此条」同样成立，而那正是本条要排除的绕过形态。
       const terminal = await waitTerminal(host, jobId, Date.now() + 5000);
+
       expect(terminal, "卸载后那条作业必须由官方 kill 推到 killed").toBe("killed");
 
       const alive = await waitForExit(pid);
@@ -423,6 +444,7 @@ describe.skipIf(!zgAvailable())("真实宿主：后台重建的生命周期", ()
         startedOf(await startRebuild(host, ws)).jobId,
         Date.now() + 30_000,
       );
+
       expect(settled.status).toBe("killed");
       // 超时说明必须出现在投影里（它由本包合成，不进官方环形缓冲）。
       expect(settled.output).toContain("超时");
@@ -452,7 +474,9 @@ describe.skipIf(!zgAvailable())("真实宿主：后台重建的生命周期", ()
       const jobId = String(row.id);
       assert.ok(host.textOf(started).includes(jobId), host.textOf(started));
       const settled = await waitSettled(host, jobId, Date.now() + 60_000);
+
       expect(settled.status).toBe("completed");
+
       assert.equal(settled.exitCode, 0);
     } finally {
       await host.dispose();

@@ -63,6 +63,7 @@ describe.skipIf(!zgAvailable())("真实宿主：安全兜底 guard 被官方流�
     try {
       const outcome = await host.call("zg_index", {}, host.agentOf(ws));
       assert.ok(outcome.isError);
+
       expect(host.textOf(outcome)).toContain("confirm");
       // 被 guard 拒掉 ⇒ 一条 zg 都不该起来。
       expect(
@@ -93,6 +94,7 @@ describe.skipIf(!zgAvailable())("真实宿主：安全兜底 guard 被官方流�
     try {
       const outcome = await host.call("bash", { command: "ls -la" }, host.agentOf(ws));
       assert.ok(!outcome.isError, host.textOf(outcome));
+
       expect(host.textOf(outcome)).toBe("bash ran");
     } finally {
       await host.dispose();
@@ -123,11 +125,13 @@ describe.skipIf(!zgAvailable() || !embeddingCached(TEST_EMBEDDING))(
         // 建过索引 ⇒ 门禁对 bash 里的 grep 发难（配额表此刻是空的）。
         const blocked = await host.call("bash", { command: GREP_COMMAND }, agent);
         assert.ok(blocked.isError);
+
         expect(host.textOf(blocked)).toContain("zg_search");
 
         // 一次成功的语义检索发一轮配额（本轮是 GREP_BUDGET）。
         const search = await host.call("zg_search", { query: "authService" }, agent);
         assert.ok(!search.isError, host.textOf(search));
+
         expect(host.textOf(search)).toContain("命中摘要");
 
         // 额度就是上面传进去的那一枚：一次花掉一额，每额都放行，多一轮少一轮都由它生成。
@@ -142,11 +146,13 @@ describe.skipIf(!zgAvailable() || !embeddingCached(TEST_EMBEDDING))(
         }
         const exhausted = await host.call("bash", { command: GREP_COMMAND }, agent);
         assert.ok(exhausted.isError);
+
         expect(host.textOf(exhausted)).toContain("zg_search");
 
         // 原生 grep 工具同判据（它此刻也过了配额 ⇒ 被拦）。
         const native = await host.call("grep", { path: ws, pattern: "auth" }, agent);
         assert.ok(native.isError);
+
         expect(host.textOf(native)).toContain("zg_search");
       } finally {
         await host.dispose();
@@ -188,6 +194,7 @@ describe.skipIf(!zgAvailable() || !embeddingCached(TEST_EMBEDDING))(
           agent,
         );
         assert.ok(!background.isError, host.textOf(background));
+
         expect(host.textOf(background)).toContain("zvec-grep-rebuild-");
 
         const bypassed = await host.call("bash", { command: GREP_COMMAND }, agent);
@@ -215,15 +222,20 @@ describe.skipIf(!zgAvailable())(
       try {
         const outcome = await host.call(ASKED_TOOL, { root }, host.agentOf(pkg));
         assert.ok(!outcome.isError, host.textOf(outcome));
+
         // 真的问过一次，问的是这个 root（不是别的调用）。
         expect(asked).toHaveLength(1);
+
         const [request] = asked;
         assert.ok(request !== undefined, "审批桩应记下那一次询问");
+
         expect(request.toolName).toBe(ASKED_TOOL);
+
         // 官方形状里 reason 是可选的一位（ApprovalRequestEvent），不先收窄就拿它做子串断言，
         // 红了只会得到一句 received must be a string。
         const { reason } = request;
         assert.equal(typeof reason, "string", `询问理由应是字符串，实际 ${String(reason)}`);
+
         expect(reason).toContain(root);
         // 执行期回显的是真 zg 的状态报告（说明放行后真的跑了命令）。
         expect(host.textOf(outcome)).toContain("index not configured");
@@ -241,6 +253,7 @@ describe.skipIf(!zgAvailable())(
         assert.ok(!first.isError, host.textOf(first));
         const second = await host.call(ASKED_TOOL, { root }, host.agentOf(pkg));
         assert.ok(!second.isError, host.textOf(second));
+
         // 只问一次：rootOf 成功后 ledger 登记了这棵树，第二次不再打扰用户。
         // 这与「拒绝不登记」是同一枚硬币的两处（下一条用例钉的是拒绝那条分支）。
         expect(asked).toHaveLength(1);
@@ -258,6 +271,7 @@ describe.skipIf(!zgAvailable())(
         assert.ok(outcome.isError);
         const second = await host.call(ASKED_TOOL, { root }, host.agentOf(pkg));
         assert.ok(second.isError);
+
         // 又被问一次 ⇒ 上一次的拒绝没有把 root 变成「已观测」。
         expect(asked).toHaveLength(2);
       } finally {
@@ -271,6 +285,7 @@ describe.skipIf(!zgAvailable())(
       try {
         const outcome = await host.call(ASKED_TOOL, { root }, host.agentOf(pkg));
         assert.ok(outcome.isError);
+
         // dsh-tools 的 serviceAsk：审批服务缺席 ⇒ deny，reason 取 ask.reason。
         expect(host.textOf(outcome)).toContain("指定了一个既不是本会话工作区");
       } finally {
@@ -285,6 +300,7 @@ describe.skipIf(!zgAvailable())(
       try {
         const outcome = await host.call(ASKED_TOOL, { root }, host.agentOf(pkg));
         assert.ok(outcome.isError);
+
         expect(host.textOf(outcome)).toContain("no approval channel is available");
         expect(asked).toHaveLength(1);
       } finally {
@@ -305,6 +321,7 @@ describe.skipIf(!zgAvailable())(
         // 不相关 ⇒ rootOf 拒，且没有被问（这道闸默认关）。
         const denied = await host.call(ASKED_TOOL, { root: stranger }, host.agentOf(pkg));
         assert.ok(denied.isError);
+
         expect(host.textOf(denied)).toContain("未获授权");
         expect(asked).toStrictEqual([]);
       } finally {
@@ -319,6 +336,7 @@ describe.skipIf(!zgAvailable())(
       try {
         const outcome = await host.call(ASKED_TOOL, { root: ws }, host.agentOf(ws));
         assert.ok(!outcome.isError, host.textOf(outcome));
+
         expect(asked).toStrictEqual([]);
       } finally {
         await host.dispose();

@@ -126,6 +126,7 @@ describe("真实宿主：凭据经环境变量下发到 zg 子进程", () => {
       assert.equal(env["ZVEC_GREP_API_KEY"], FORWARDED_KEY);
       // argv 里绝不出现密钥（进程列表/作业 label 都看得见 argv）。
       const commands = host.shellCalls.map((row) => row.request.command).join("\n");
+
       expect(commands).not.toContain(FORWARDED_KEY);
     } finally {
       restore();
@@ -266,7 +267,9 @@ describe.skipIf(!zgAvailable())("真实执行器：超时规则", () => {
     try {
       const outcome = await host.call("zg_search", { query: "authService" }, host.agentOf(ws));
       assert.ok(outcome.isError);
+
       expect(host.textOf(outcome)).toContain("超时");
+
       // 断言落在官方件的 timeoutMs 上（本包把部署值原样递过去，没有自己的兜底数值）。
       const call = host.shellCalls.find((row) => row.request.command.startsWith("zg --rg"));
       assert.ok(call !== undefined);
@@ -332,12 +335,15 @@ describe.skipIf(!zgAvailable() || !embeddingCached(TEST_EMBEDDING))(
           host.agentOf(ws),
         );
         assert.ok(!outcome.isError, host.textOf(outcome));
+
         // 截尾必须说出来（否则模型会把半份输出当完整证据）。
         expect(host.textOf(outcome)).toContain("截断");
+
         // 命令侧的 limit 与摘要规则一致（50 = LIMIT_MAX），上限也原样递过去。
         const call = host.shellCalls.find((row) => row.request.command.startsWith("zg --hybrid="));
         assert.ok(call !== undefined);
         assert.equal(call.spec.stdoutMaxBytes, 500);
+
         expect(call.spec.command).toContain("--limit 50");
         expect(call.spec.command).toContain("--preview full");
       } finally {
@@ -363,6 +369,7 @@ describe.skipIf(!zgAvailable() || !embeddingCached(TEST_EMBEDDING))(
         );
         assert.ok(outcome.isError, "钉死 direct 时这一档必须在发命令之前停住");
         const text = host.textOf(outcome);
+
         expect(text).toContain("clientMode");
         // 那句指错方向的出路不该出现：这一档不是「去起个守护进程」能解决的。
         expect(text).not.toContain("zg --server on");
@@ -412,7 +419,9 @@ describe.skipIf(!zgAvailable() || !embeddingCached(TEST_EMBEDDING))(
           !ready,
           "只有缺席那一条分支该给出 `zg --server on` 这条出路",
         );
+
         expect(text).not.toContain("requires Server mode");
+
         assert.equal(dispatched !== undefined, ready, "被拒的调用不该把命令发出去");
         // 发出去时命令必须带着 background 这一档（而不是被静默换成 off）；没发出去时无所谓。
         assert.equal(
