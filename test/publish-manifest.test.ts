@@ -247,6 +247,7 @@ const ALWAYS_SHIPPED = [MANIFEST_FILE, "README.md", "README.zh-CN.md", "LICENSE"
  * @returns manifest 本体与 `files` 展开后的集合（含发布器无条件附带的件）
  */
 async function readSurface(): Promise<{ manifest: Manifest; shipped: Set<string> }> {
+  // type-escape: 读取本仓 package.json 的 JSON：先窄化 unknown 再断言清单形状
   const manifest = JSON.parse(
     await readFile(path.join(pkgDir, MANIFEST_FILE), "utf8"),
   ) as unknown as Manifest;
@@ -506,7 +507,7 @@ describe("宿主依赖的版本形状（升级防线）", () => {
     // 工具调用上抛 "Cannot read properties of undefined (reading 'prepare')"，整个 profile 的
     // 工具一起失效。构建、类型检查与本包测试在此之前全部照绿，判据只能落在 manifest 面上。
     // 本包的运行期依赖里有若干枚宿主包：产物 host.js 值导入 @deepseek-ai/schemastery（宿主 fork，
-    // `.volatile()` 解析只有它有）、dsh-scope、dsh-error、dsh-atomic-write 与 dsh-typert-protocol，
+    // `.volatile()` 解析只有它有）、dsh-error、dsh-atomic-write 与 dsh-typert-protocol，
     // 另经 shared 的文本模块（`internal/tool/text`）值导入 dsh-output-retention；client.js 与其余 dsh-* 全是类型面、编译期
     // 已擦除。它们落 peer 就够了——裸说明符由宿主那一份解析，peer 与 dev 都不进 profile。
     const { manifest } = await readSurface();

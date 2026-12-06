@@ -329,7 +329,7 @@ function killProc(proc: Pick<ShellExecution, "kill">): void {
   try {
     proc.kill();
   } catch {
-    // 忽略
+    // gates-allow: 进程可能已自然退出/被系统回收；清理链上 kill 失败没有可行动的下一步
   }
 }
 
@@ -536,7 +536,7 @@ function rebuildJobSpec(options: {
         try {
           live.jobs.kill(handle.id, undefined, fill(messages().jobReasonTimeout, { minutes }));
         } catch {
-          // 注册表那边同样可能失效（不认识这条 id、controller 已被换掉、注册表已销毁）；
+          // gates-allow: 注册表那边同样可能失效（不认识这条 id、controller 已被换掉、注册表已销毁）；
           // 异常从 timer 回调里逃出去不会有任何人接手，而这条定时器存在的唯一理由就是
           // 「zg 不能永远挂着」——退回手里这枚进程直接收，作业落定仍由 done 的 finally 负责。
           killProc(proc);
@@ -752,7 +752,7 @@ function releaseRebuildRecords(
           jobs.remove(record.id);
         }
       } catch {
-        // 注册表对它不认了也能走到这里（remove 在跑作业上会抛）：进程还是我们手里的，收掉。
+        // gates-allow: 注册表对它不认了也能走到这里（remove 在跑作业上会抛）：进程还是我们手里的，收掉。
         killProc(record.proc);
       }
     }
@@ -794,7 +794,7 @@ export class ZvecRebuildService extends TypertRemoteService {
     try {
       serverReady = await this.deps.serverGate.ready();
     } catch {
-      // 探测失败按未就绪处理，保留默认的 false。
+      // gates-allow: 探测失败按未就绪处理，保留默认的 false。
     }
     return { roots: this.deps.ledger.list(), serverReady };
   }

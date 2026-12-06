@@ -152,7 +152,7 @@ describe("normalizeAbsolutePath 对栈式归一模型", () => {
           const once = normalizeAbsolutePath(path, zh);
           assert.equal(normalizeAbsolutePath(once, zh), once);
         } catch {
-          // 越根形状本身允许抛，幂等性质只对可归一的输入成立
+          // gates-allow: 越根形状本身允许抛，幂等性质只对可归一的输入成立
         }
       }),
     );

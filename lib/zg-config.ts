@@ -168,6 +168,7 @@ export function readDaemonUrl(value: string, messages: ZvecGrepMessages): string
   try {
     parsed = new URL(trimmed);
   } catch {
+    // gates-allow: 解析失败与后面几条校验共用同一条报错出口，不能在这里提前返回
     parsed = undefined;
   }
   if (

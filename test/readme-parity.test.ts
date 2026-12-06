@@ -189,6 +189,7 @@ describe("中英 README 结构对等", () => {
 function schemaShape(): { total: number; defaulted: number; volatile: number } {
   // 内省 API 改名/缺席时不能退化成「读不到字段」：那会把报错变成「声明 16，实际 0」，
   // 指向完全错误的方向。这里当场说清是哪一位没了。
+  // type-escape: 读 Config 的 dict 做文案键集对撞；schemastery 类型面不暴露 dict
   const { dict }: { dict?: unknown } = Config as unknown as { dict?: unknown };
   if (typeof dict !== "object" || dict === null) {
     throw new TypeError(

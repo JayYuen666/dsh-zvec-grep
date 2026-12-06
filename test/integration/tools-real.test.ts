@@ -8,133 +8,36 @@
 //   - 无索引时的自动改道、命中摘要对**真输出**的解析、root 不存在的前置归因；
 //   - ignoreFiles 的存在性预检（上游会把整棵树弄坏，见 e2e 那条）。
 //
-// 需要真 embedding 模型的那几例（建索引）按模型缓存是否就绪跳过：没有权重时 zg index 要
-// 走网络下载，那不是本包契约该背的条件；其余用例只依赖 zg CLI 本身。
+// 前置（本机有没有装 zg）**不在用例体内自报**：整份文件按配置层的 zg 探针收/不收，
+// 见 vitest.config.ts 的 excludedTestFiles。要本地 embedding 权重的那两段（建索引、
+// transport=mcp 全回路）另拆在 test/integration/index/tools-real-index.test.ts，前置是权重缓存。
+// 共用夹具（工作区、命令行读取、daemon 收尾）在 test/integration/tools-real-support.ts。
 
-import { describe, it, expect, afterAll, beforeAll } from "vitest";
+import { describe, it, expect, afterAll } from "vitest";
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { cp } from "node:fs/promises";
-import { execFile } from "node:child_process";
-import { once } from "node:events";
-import { createServer } from "node:net";
-import { homedir, tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { assertSupportedJsonSchema } from "@deepseek-ai/dsh-tools";
-import {
-  startHost,
-  canMakeUnreadableFile,
-  zgAvailable,
-  TEST_EMBEDDING,
-  installFakeZg,
-  makeTempDir,
-} from "./host-stack.ts";
-import type { Host, ShellCall } from "./host-stack.ts";
-import { embeddingCached } from "../embedding-cache.ts";
-import { readPersistedToken, tokenFilePath } from "../../lib/daemon-token.ts";
+import { startHost, TEST_EMBEDDING, installFakeZg, makeTempDir } from "./host-stack.ts";
 import { DEFAULT_EMBEDDING } from "../../lib/embedding-catalog.ts";
-
-/** 索引通道命令前缀（多条用例共用同一份字面量，免 no-duplicate-string）。 */
-const INDEX_CALL_PREFIX = "zg --index";
-/** 0.3.0 未配置索引的 status 报告字样（多条用例共用）。 */
-const NOT_CONFIGURED = "index not configured";
+import {
+  INDEX_CALL_PREFIX,
+  MISSING_IGNORE,
+  NOT_CONFIGURED,
+  firstCall,
+  expectNoCommand,
+  workspace as workspaceIn,
+} from "./tools-real-support.ts";
 
 const cleanups: (() => void)[] = [];
 
-/** 预检用例里那条"不存在"的忽略文件名（多处引用，提成常量免得字面量重复触发 sonarjs）。 */
-const MISSING_IGNORE = "does-not-exist.ignore";
-
-/** 建一个带源文件的临时工作区，并登记清理。 */
+/** 本文件的工作区都登记在这枚 cleanups 里（support 模块按调用方给的名单回收）。 */
 function workspace(files: Record<string, string> = {}): string {
-  const dir = mkdtempSync(path.join(tmpdir(), "zg-int-"));
-  writeFileSync(
-    path.join(dir, "auth.ts"),
-    'export function authService() {\n  return "token";\n}\n',
-  );
-  for (const [name, body] of Object.entries(files)) {
-    const target = path.join(dir, name);
-    mkdirSync(path.dirname(target), { recursive: true });
-    writeFileSync(target, body);
-  }
-  cleanups.push(() => {
-    rmSync(dir, { recursive: true, force: true });
-  });
-  return dir;
+  return workspaceIn(cleanups, files);
 }
 
-/**
- * 以该前缀递进官方执行器的命令行名单（`host.shellCalls` 是台架记下的真实请求，不是文案）。
- */
-function commandsSent(host: Host, prefix: string): string[] {
-  return host.shellCalls
-    .filter((row) => row.request.command.startsWith(prefix))
-    .map((row) => row.request.command);
-}
-
-/**
- * 该前缀的第一条请求。缺席时红在「没递出这条命令」并带上实际递过的前缀，
- * 而不是红在一次可选链读出的 `undefined`（那只能说明断言拿到的不是字符串）。
- */
-function firstCall(host: Host, prefix: string): ShellCall {
-  const call = host.shellCalls.find((row) => row.request.command.startsWith(prefix));
-  if (call === undefined) {
-    const seen = [
-      ...new Set(
-        host.shellCalls.map((row) => row.request.command.split(" ").slice(0, 2).join(" ")),
-      ),
-    ];
-    assert.fail(`本应递出以 ${prefix} 开头的命令，实际递过的是 ${JSON.stringify(seen)}`);
-  }
-  return call;
-}
-
-/** 「一条都不该递」的判据：红时把命中的命令行原样打出来，便于定位是哪条路径起错了进程。 */
-function expectNoCommand(host: Host, prefix: string): void {
-  assert.deepEqual(commandsSent(host, prefix), [], `不该递出以 ${prefix} 开头的命令`);
-}
-
-/** 取一个当前空闲的回环端口（监听 0 拿到端口后立刻释放，留给 daemon 用）。 */
-async function freePort(): Promise<number> {
-  const server = createServer();
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const address = server.address();
-  const port = typeof address === "object" && address !== null ? address.port : 0;
-  server.close();
-  await once(server, "close");
-  return port;
-}
-
-/** 在指定 ZVEC_GREP_HOME 下跑 `zg --server status`，交回 stdout+stderr（非零退出也读）。 */
-async function zgStatus(home: string): Promise<string> {
-  const child = execFile("zg", ["--server", "status"], {
-    env: { ...process.env, ZVEC_GREP_HOME: home },
-  });
-  let text = "";
-  child.stdout?.on("data", (chunk: Buffer) => {
-    text += chunk.toString("utf8");
-  });
-  child.stderr?.on("data", (chunk: Buffer) => {
-    text += chunk.toString("utf8");
-  });
-  await once(child, "close");
-  return text;
-}
-
-/** 兜底终止沙箱 home 里的 daemon（token 已随卸载丢失，只能按 status 打印的 PID 收）。 */
-async function stopDaemonByPid(home: string): Promise<void> {
-  const status = await zgStatus(home);
-  const pid = /PID:\s*(?<pid>\d+)/u.exec(status)?.groups?.["pid"];
-  if (pid !== undefined) {
-    try {
-      process.kill(Number(pid), "SIGTERM");
-    } catch {
-      // 进程可能已退出：兜底清理失败不改变用例结论。
-    }
-  }
-}
-
-describe.skipIf(!zgAvailable())("真实宿主：工具执行面", () => {
+describe("真实宿主：工具执行面", () => {
   afterAll(() => {
     for (const cleanup of cleanups.splice(0).toReversed()) {
       cleanup();
@@ -451,224 +354,7 @@ describe.skipIf(!zgAvailable())("真实宿主：工具执行面", () => {
         await host.dispose();
       }
     }, 60_000);
-
-    it.skipIf(!canMakeUnreadableFile())(
-      "存在但读不了的 ignore 文件也被拦下（statSync 看不出来，accessSync 才看得出来）",
-      async () => {
-        // mode 000 的文件 statSync().isFile() 照样为真，而真 zg open 它会 EACCES ⇒ 整次索引
-        // 失败并把坏路径写进工作区状态（与"不存在"同一种永久损坏，见 e2e 那条）。预检以
-        // accessSync(R_OK) 在前把"当前进程真能读"这半段一并判掉，与"不存在/是目录"合成同一句
-        // 文案（可读性那档在 windows/root 下造不出来，拆成独立分支会让 windows 那格覆盖率无从而钉）。
-        const host = await startHost();
-        const name = "unreadable.ignore";
-        const ws = workspace({ [name]: "*.log\n" });
-        const target = path.join(ws, name);
-        chmodSync(target, 0o000);
-        try {
-          const outcome = await host.call(
-            "zg_index",
-            { confirm: true, ignoreFiles: [name] },
-            host.agentOf(ws),
-          );
-          assert.ok(outcome.isError, host.textOf(outcome));
-          const text = host.textOf(outcome);
-
-          expect(text).toContain(name);
-          // 与"不存在"共用那句「不是一份存在且当前进程可读的文件」文案（点名成因覆盖面）。
-          expect(text).toContain("存在且当前进程可读");
-
-          // 一条 zg 都不该起来（起了一次就是一次被弄坏的工作区）。
-          expectNoCommand(host, INDEX_CALL_PREFIX);
-        } finally {
-          chmodSync(target, 0o644);
-          await host.dispose();
-        }
-      },
-      60_000,
-    );
   });
-
-  describe.skipIf(!embeddingCached(TEST_EMBEDDING))("真实宿主：索引通道（本地 embedding）", () => {
-    it("zg_index 真建索引 → 新的 apply 会话走索引通道 → 命中摘要按真输出解析", async () => {
-      const ws = workspace();
-      const builder = await startHost({ config: { defaultEmbedding: TEST_EMBEDDING } });
-      try {
-        const built = await builder.call("zg_index", { confirm: true }, builder.agentOf(ws));
-        assert.ok(!built.isError, builder.textOf(built));
-        assert.match(builder.textOf(built), /files\s+\d+ scanned/iu);
-      } finally {
-        await builder.dispose();
-      }
-
-      // 索引落地后**同一个** apply 会话的探测缓存仍是 60s 内的负向条目（见下一条用例），
-      // 所以这里换一台新宿主来走索引通道：缓存是进程内的，新 apply 即干净。
-      const fresh = await startHost({ config: { defaultEmbedding: TEST_EMBEDDING } });
-      try {
-        const outcome = await fresh.call("zg_search", { query: "authService" }, fresh.agentOf(ws));
-        assert.ok(!outcome.isError, fresh.textOf(outcome));
-        const text = fresh.textOf(outcome);
-        // 真 zg 0.3.0 的索引检索输出形状：#N 路径:行号 头行（组头与 hits 计数行已不存在）。
-        assert.match(text, /#\d+ .+:\d+/u);
-        assert.ok(!text.includes("matchedBy="), "0.3.0 头行没有 matchedBy=");
-
-        // 摘要行由本包从真输出里解析出来（0.3.0 只剩去重位置数这一维）。
-        expect(text).toContain("命中摘要");
-        expect(text).toContain("去重后 1 个不同位置");
-        // 走的是索引通道：没有改道声明，也没有 --rg。
-        expect(text).not.toContain("穷举词法检索");
-
-        const call = firstCall(fresh, "zg --hybrid=");
-
-        expect(call.spec.command).not.toContain("--rg");
-        expect(call.spec.command).toContain("--refresh wait");
-      } finally {
-        await fresh.dispose();
-      }
-    }, 300_000);
-
-    it("建完索引后的那一次检索走索引通道（zg_index 成功即失效探测缓存，不等 60s TTL）", async () => {
-      // 历史形态（已修）：探测缓存的负向条目只等 TTL 过期，"先搜（无索引）→ zg_index →
-      // 再搜"会拿到过时的 `尚无 zg 索引` 声明 + rg 结果——模型被卡在既搜不到也 grep 不了
-      // 的窗口里。现在 zg_index 前台落定即 invalidate 该根的缓存条目，下一次检索必须
-      // 走索引通道（不再改道穷举、不再带陈旧声明）。
-      const host = await startHost({ config: { defaultEmbedding: TEST_EMBEDDING } });
-      const ws = workspace();
-      try {
-        const agent = host.agentOf(ws);
-        const before = await host.call("zg_search", { query: "authService" }, agent);
-        assert.ok(!before.isError, host.textOf(before));
-
-        expect(host.textOf(before)).toContain("穷举词法检索");
-
-        const built = await host.call("zg_index", { confirm: true }, agent);
-        assert.ok(!built.isError, host.textOf(built));
-        const index = firstCall(host, INDEX_CALL_PREFIX);
-
-        expect(index.spec.command).toContain("--embedding");
-
-        const after = await host.call("zg_search", { query: "authService" }, agent);
-        assert.ok(!after.isError, host.textOf(after));
-
-        // 索引已在盘上：不再改道穷举，陈旧的负向声明随失效一并消失。
-        expect(host.textOf(after)).not.toContain("穷举词法检索");
-        expect(host.textOf(after)).not.toContain("尚无 zg 索引");
-      } finally {
-        await host.dispose();
-      }
-    }, 300_000);
-  });
-
-  describe.skipIf(!embeddingCached(TEST_EMBEDDING))(
-    "真实宿主：transport=mcp 全回路（真 daemon + token + 卸载）",
-    () => {
-      let home: string;
-      let previousHome: string | undefined;
-      let daemonUrl: string;
-
-      beforeAll(async () => {
-        // 隔离 daemon 的状态目录：默认 home 里的模型缓存复制进沙箱（与 e2e 的 MCP lane 同法），
-        // 这样索引、daemon 查询都用同一枚离线权重，且不碰用户真实的 ~/.zvec-grep。
-        const realHome = process.env["ZVEC_GREP_HOME"] ?? path.join(homedir(), ".zvec-grep");
-        home = mkdtempSync(path.join(tmpdir(), "zg-int-mcp-home-"));
-        await cp(
-          path.join(realHome, "models", "model2vec"),
-          path.join(home, "models", "model2vec"),
-          { recursive: true },
-        );
-        previousHome = process.env["ZVEC_GREP_HOME"];
-        process.env["ZVEC_GREP_HOME"] = home;
-        const port = await freePort();
-        daemonUrl = `http://127.0.0.1:${port}/mcp`;
-      });
-
-      afterAll(async () => {
-        // 卸载停 daemon 若失败（用例红），这里按 PID 兜底终止，绝不把进程留给下一次运行。
-        await stopDaemonByPid(home);
-        if (previousHome === undefined) {
-          delete process.env["ZVEC_GREP_HOME"];
-        } else {
-          process.env["ZVEC_GREP_HOME"] = previousHome;
-        }
-        rmSync(home, { recursive: true, force: true });
-      });
-
-      it("检索自启 daemon（按 daemonUrl 的 --listen）→ 带 token 的 status/index 成功 → 卸载停 daemon", async () => {
-        const ws = workspace();
-        const host = await startHost({
-          config: { defaultEmbedding: TEST_EMBEDDING, transport: "mcp", daemonUrl },
-        });
-        try {
-          const agent = host.agentOf(ws);
-          const built = await host.call("zg_index", { confirm: true }, agent);
-          assert.ok(!built.isError, host.textOf(built));
-
-          // 索引通道检索：ensure 走真自启，命令必须带上 daemonUrl 的 host:port。
-          const search = await host.call("zg_search", { query: "authService" }, agent);
-          assert.ok(!search.isError, host.textOf(search));
-
-          expect(host.textOf(search)).toMatch(/#\d+ .+:\d+/u);
-
-          const starts = commandsSent(host, "zg --server on");
-          assert.equal(starts.length, 1, "自启一次");
-
-          expect(starts[0]).toContain(`--listen ${new URL(daemonUrl).host}`);
-
-          // 前台管理命令必须带同一枚 token：真实 daemon 在场时它们走 server 模式。
-          const status = await host.call("zg_status", {}, agent);
-          assert.ok(!status.isError, host.textOf(status));
-          const reindex = await host.call("zg_index", { root: ws, confirm: true }, agent);
-          assert.ok(!reindex.isError, host.textOf(reindex));
-
-          // 卸载插件：卸载效应用同一枚 token 停掉自己拉起的 daemon。
-          await host.unload();
-          const stopped = await zgStatus(home);
-
-          expect(stopped).toContain("stopped");
-        } finally {
-          await host.dispose();
-        }
-      }, 300_000);
-
-      it("持久化 token：第二个实例复用同一枚，停 daemon 成功后清理文件", async () => {
-        const ws = workspace();
-        const config = { defaultEmbedding: TEST_EMBEDDING, transport: "mcp", daemonUrl };
-        const first = await startHost({ config });
-        const second = await startHost({ config });
-        try {
-          const built = await first.call("zg_index", { confirm: true }, first.agentOf(ws));
-          assert.ok(!built.isError, first.textOf(built));
-          const search = await first.call("zg_search", { query: "authService" }, first.agentOf(ws));
-          assert.ok(!search.isError, first.textOf(search));
-          const startCall = first.shellCalls.find((row) =>
-            row.request.command.startsWith("zg --server on"),
-          );
-          const token = startCall?.request.env?.["ZVEC_GREP_SERVER_TOKEN"] ?? "";
-          assert.match(token, /^[0-9a-f]{48}$/u);
-          const tokenFile = tokenFilePath();
-          assert.equal(await readPersistedToken(tokenFile), token, "自启 token 已持久化");
-
-          // 第二个实例：它先于自启创建，apply 时没有 token 文件；首次检索的 ensure 在
-          // daemon 就绪分支懒加载持久化 token，MCP 调用成功。
-          const reused = await second.call(
-            "zg_search",
-            { query: "authService" },
-            second.agentOf(ws),
-          );
-          assert.ok(!reused.isError, second.textOf(reused));
-
-          // 由**启动方**卸载：停 daemon 成功并清理 token 文件；重启方不擅自停别人的 daemon。
-          await first.unload();
-
-          await expect(zgStatus(home)).resolves.toContain("stopped");
-
-          assert.equal(await readPersistedToken(tokenFile), undefined, "停成功后清理 token 文件");
-        } finally {
-          await first.dispose();
-          await second.dispose();
-        }
-      }, 300_000);
-    },
-  );
 
   describe("真实宿主：退出码与失败归因", () => {
     it("显式 root 越界被授权判据拒（不是 shell 的错）", async () => {

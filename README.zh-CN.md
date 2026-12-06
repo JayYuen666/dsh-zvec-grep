@@ -11,8 +11,8 @@
   <a href="https://www.npmjs.com/package/@jayyuen66/dsh-zvec-grep"><img src="https://img.shields.io/npm/d18m/@jayyuen66/dsh-zvec-grep?style=flat-square" alt="npm downloads (total)" /></a>
   <a href="https://github.com/JayYuen666/dsh-zvec-grep/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/JayYuen666/dsh-zvec-grep/ci.yml?branch=main&style=flat-square&label=ci" alt="ci" /></a>
   <img src="https://img.shields.io/badge/license-MIT-4c1?style=flat-square" alt="MIT" />
-  <img src="https://img.shields.io/badge/node-%5E24.22.3%7C%7C%3E%3D26.13.1-4c1?style=flat-square&logo=nodedotjs&logoColor=white" alt="node" />
-  <img src="https://img.shields.io/badge/dsh-%5E0.2.3--alpha.3-658EFF?style=flat-square" alt="dsh" />
+  <img src="https://img.shields.io/badge/node-%3E%3D24.22.3-4c1?style=flat-square&logo=nodedotjs&logoColor=white" alt="node" />
+  <img src="https://img.shields.io/badge/dsh-%5E0.2.3--alpha.4-658EFF?style=flat-square" alt="dsh" />
   <a href="https://github.com/deepseek-ai/deepseek-harness"><img src="https://img.shields.io/badge/powered_by_dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white" alt="powered by dsh" /></a>
 </p>
 
@@ -31,37 +31,6 @@
 
 **一条用于 [dsh](https://github.com/deepseek-ai/deepseek-harness) 的插件：给模型接上工作区语义检索——zg_search / zg_index / zg_status 三枚工具驱动本地 zg CLI（BM25 + 向量 + RRF），search-first 门禁让 grep/rg 跟在一次真正的检索之后，附带带守护进程就绪行与「工作区重建」按钮的设置卡。zg 二进制与索引都留在你的机器上。**
 
-## <img src="https://api.iconify.design/lucide/file-text.svg?color=%23658EFF&height=22" height="22" width="22" align="absmiddle" alt="" /> 目录
-
-- [ 目录](#-目录)
-- [ 它做什么](#-它做什么)
-- [ 安装](#-安装)
-  - [ shared 的版本下限](#-shared-的版本下限)
-- [ 确认它真的在工作](#-确认它真的在工作)
-- [ 它不提供什么](#-它不提供什么)
-- [ 在 dsh 里启用](#-在-dsh-里启用)
-- [ 提供给模型的工具](#-提供给模型的工具)
-  - [zg\_search](#zg_search)
-  - [zg\_index](#zg_index)
-  - [zg\_status](#zg_status)
-  - [rg 开关](#rg-开关)
-  - [root 判据](#root-判据)
-- [ search-first 门禁](#-search-first-门禁)
-- [ 设置项](#-设置项)
-  - [远程 embedding](#远程-embedding)
-  - [显式 root 前的确认](#显式-root-前的确认)
-- [ 支持面](#-支持面)
-- [ 外部依赖](#-外部依赖)
-- [ 守护进程](#-守护进程)
-- [ 对外接口](#-对外接口)
-- [ 后台作业](#-后台作业)
-- [ 数据与隐私](#-数据与隐私)
-- [ 已知边界](#-已知边界)
-- [ 常见问题](#-常见问题)
-- [ 开发](#-开发)
-- [ 反馈](#反馈)
-- [ 许可](#-许可)
-
 ## <img src="https://api.iconify.design/lucide/shield.svg?color=%23658EFF&height=22" height="22" width="22" align="absmiddle" alt="" /> 它做什么
 
 - **三枚模型工具，底下是一条 CLI。** zg_search / zg_index / zg_status 经宿主 shell 调 zg CLI。传输模式缺省 `--mode auto`：守护进程就绪走 server，缺席时静默落回 direct——没有任何一方替你拉起 daemon。
@@ -78,17 +47,16 @@ dsh plugin --profile web add @jayyuen66/dsh-zvec-grep
 
 卸载用 `dsh plugin --profile web remove @jayyuen66/dsh-zvec-grep`。包在公共 npm registry 上，不需要凭据，也不需要 scoped-registry 配置行。
 
-- **Node.js `^24.22.3 || >=26.13.1`**（纯 ESM；`engines.node` 跟随宿主下限，安装器会拒掉宿主自己都起不来的 Node）。
-- **宿主 `dsh` 在 `0.2.3-alpha.3` 这条线上（含更晚的 `0.2.x`）。** 宿主读 `engines.dsh`（`^0.2.3-alpha.3`）且**单独决定**——该字段在场时兼容性先于 `peerDependencies` 判定，prerelease 参与比较。`0.2.x` 里不低于 `0.2.3-alpha.3` 的都通过宿主装载门；npm 的严格 peer 解析从 `0.2.3-alpha.3` 起算。`0.3.0` 及以上需要风险授权 `dsh plugin --profile <p> allow-version <pkg>@<ver> --dsh-version <确切版本> --accept-risk`。支持窗口是滚动的：本包在发布时把窗口内的每个已发布宿主版本逐版取证（判据是宿主 `--dump-config` 里本包的层行；设置卡与它的命名空间调用另在发布基线上全量取证一次），窗口滚动后重新取证，不把这一句里的版本号当长期承诺。
-- **按约定，`dependencies` 下不放任何 `@deepseek-ai/*`**（`test/publish-manifest.test.ts` 钉住）。profile 以 `nodeLinker: hoisted` 与 `autoInstallPeers: false` 安装，宿主包在那里会落成真实的第二份副本；`@deepseek-ai/dsh-tools` 曾在宿主 `0.2.2` 线用普通 `Symbol` 给调度器做键（该键在 `0.2.3` 源码里已移除），那个 profile 里**每一次原生工具调用都抛错**，而构建、类型检查与覆盖率照绿。`@deepseek-ai/dsh*` 的 peer 写同一条支持窗口范围（`^0.2.3-alpha.3`），`devDependencies` 里的精确钉版才是防「第二份宿主类型」的编译期纪律——那不是宿主会去读的声明。
-- **值导入都是必需 peer。** `@deepseek-ai/schemastery` 是宿主 fork（只有它的 `resolve` 认 `.volatile()` 字段）；`@deepseek-ai/dsh-typert-protocol` 提供 `TypertRemoteService` 这个要 `extends` 的类；`@deepseek-ai/dsh-scope` 提供步骤准入判定用的 `scopeOf`；`@deepseek-ai/dsh-error` 提供 `HarnessError` 基类、`@deepseek-ai/dsh-atomic-write` 提供原子写入；shared 的文本模块（`internal/tool/text`）自己值导入 `@deepseek-ai/dsh-output-retention`。六者都落 peer 加同版精确钉的 devDependencies——缺一枚就是装载期 `ERR_MODULE_NOT_FOUND`，不是优雅降级。`dependencies` 里是 `@jayyuen66/dsh-plugin-shared` 与 `zod`（后者版本走伞根 catalog，供设置卡的 strict codec 校验）。
-- **随包发什么**：`host.js`、`client.js`、`cordis.patch.yml`、`icon.svg`、两份 README、`CHANGELOG.md`、`THIRD_PARTY_NOTICES.md`、`locale/zh.json` + `locale/en.json`、`docs/`（两份 DETAIL）。产物由 `prepack` 现产，不入库。
+- **Node.js `>=24.22.3`**（纯 ESM；`engines.node` 是本包统一的发布下限；宿主能否启动仍由宿主自己的 `engines.node` 决定）。
+- **宿主 `dsh` 在 `0.2.3-alpha.4` 这条线上（含更晚的 `0.2.x`）。** 宿主读 `engines.dsh`（`^0.2.3-alpha.4`）且**单独决定**——该字段在场时兼容性先于 `peerDependencies` 判定，prerelease 参与比较。`0.2.x` 里不低于 `0.2.3-alpha.4` 的都通过宿主装载门；npm 的严格 peer 解析从 `0.2.3-alpha.4` 起算。`0.3.0` 及以上需要风险授权 `dsh plugin --profile <p> allow-version <pkg>@<ver> --dsh-version <确切版本> --accept-risk`。支持窗口是滚动的：本包在发布时把窗口内的每个已发布宿主版本逐版取证（判据是宿主 `--dump-config` 里本包的层行；设置卡与它的命名空间调用另在发布基线上全量取证一次），窗口滚动后重新取证，不把这一句里的版本号当长期承诺。
+- **`dependencies` 里只有 `@jayyuen66/dsh-plugin-shared` 与 `zod`**（后者走伞根 catalog，供设置卡的 strict codec 校验）；任何 `@deepseek-ai/*` 都只落 peer（写同一条 `^0.2.3-alpha.4` 窗口）与同版 dev，`test/publish-manifest.test.ts` 钉着。按值导入的宿主包（schemastery、typert-protocol、dsh-error、atomic-write 与 shared 文本模块带来的 output-retention）缺一枚就是装载期 `ERR_MODULE_NOT_FOUND`。
+- **随包发什么**：`host.js`、`client.js`、`cordis.patch.yml`、`icon.svg`、两份 README、`CHANGELOG.md`、`THIRD_PARTY_NOTICES.md`、`locale/` 与 `docs/`；产物由 `prepack` 现产，不入库。
 
 ### <img src="https://api.iconify.design/lucide/arrow-down-to-line.svg?color=%23658EFF&height=22" height="22" width="22" align="absmiddle" alt="" /> shared 的版本下限
 
 如果你的 profile 用 pnpm `overrides` 把 `@jayyuen66/dsh-plugin-shared` 钉在某个版本，那个值必须不低于本包声明的版本。钉得更低就会装到一份缺少运行期所导入名字的产物，宿主起来时报 `N entries did not activate` 加 `does not provide an export named ...`——包装得上、永远不加载，单仓 CI 看不见。
 
-bundle 顺序也会决定这件事：alpha.3 起，多个 bundle 插入同名 `dsh-plugin-shared` 行时，由 `dsh.profile.bundles` 里最靠前且声明该依赖的 bundle 决定加载哪份。请让最终拿到的那份不低于本包声明的版本；混装新旧插件时先统一升级。 本版起的客户端样式表（`meta.stylesheets`）、`ProgressBar` 与保存回路的 `useInvalidFields.clear({ guard })` 需要 shared `0.3.3` 或更晚；`^0.3.1` / `^0.3.2` 的范围只为兼容旧插件，发布与单仓 CI 请以 `0.3.3` 作为实际下限。
+bundle 顺序也会决定这件事：alpha.3 起，多个 bundle 插入同名 `dsh-plugin-shared` 行时，由 `dsh.profile.bundles` 里最靠前且声明该依赖的 bundle 决定加载哪份。请让最终拿到的那份不低于本包声明的版本；混装新旧插件时先统一升级。 本版起的客户端样式表（`meta.stylesheets`）、`ProgressBar` 与保存回路的 `useInvalidFields.clear({ guard })` 需要 shared `0.3.4` 或更晚（九仓的 `scripts/gates.mjs` 从 0.3.4 才导出的 `./tool/gates` 取门禁引擎）；`^0.3.1` / `^0.3.2` 的范围只为兼容旧插件，发布与单仓 CI 请以 `0.3.4` 作为实际下限。
 
 ## <img src="https://api.iconify.design/lucide/circle-check.svg?color=%23658EFF&height=22" height="22" width="22" align="absmiddle" alt="" /> 确认它真的在工作
 
@@ -189,12 +157,6 @@ bundle 顺序也会决定这件事：alpha.3 起，多个 bundle 插入同名 `d
 
 `requireApprovalForExplicitRoot` 默认 `false`。打开后，显式给了 root、且要靠「祖先/后代」分支放行的调用会经 `tools/pre-execute` 与 `ctx.approval` 弹一次用户确认。会话工作区本身与已经观测过的 root 不问；非法或越界 root 照旧拒绝。`never` 预设会确定性拒绝，委派子代理被钉死 `never`，缺少审批服务时 fail-closed。这道确认**只加不减**：越界 root 即便「已批准」照旧被拒。
 
-## <img src="https://api.iconify.design/lucide/monitor.svg?color=%23658EFF&height=22" height="22" width="22" align="absmiddle" alt="" /> 支持面
-
-- **POSIX 与 Windows 宿主。** root 判据在 POSIX 上收 `/…`，在 Windows 上收盘符（`C:\…`、`C:/…`）与 UNC（`\\server\share\…`）；命令行在 POSIX 上用 bash 单引号转义、在 Windows 上用 pwsh 转义；grep/rg 门禁的切词跟同一方言（POSIX 反斜杠转义，Windows 反引号转义并认 `rg.exe`/`grep.exe`）。
-- **Windows 有测试兜着，不是猜的。** 平台注入的 win32 夹具在任意宿主上跑；CI 的 `windows-latest` 格跑真实临时工作区用例；ubuntu 格仍是唯一判四项 100% 覆盖率阈值的格子（分工理由见 `.github/workflows/ci.yml`）。
-- **CI 照此分工**：ubuntu 格是全部门禁（含四项 100% 覆盖率）；其它平台经 `check:platform` 跑同一套 typecheck / lint / 两个 bundle / 全量用例 / 格式检查，只是不判覆盖率。
-
 ## <img src="https://api.iconify.design/lucide/cpu.svg?color=%23658EFF&height=22" height="22" width="22" align="absmiddle" alt="" /> 外部依赖
 
 - 二进制依赖是 **zg**（`npm install -g @zvec/zvec-grep`）。不在 PATH 时 shell 回 exit 127，工具回「zg 未安装或不在 PATH」，与「沙箱 runner 没起来」分开归因。
@@ -209,20 +171,6 @@ bundle 顺序也会决定这件事：alpha.3 起，多个 bundle 插入同名 `d
 - **多个 agent 可以同时检索。** 同一宿主内的冷启动合并成一发 `zg --server on`；共用 `ZVEC_GREP_HOME` 的多个宿主共用同一个 daemon（上游 `instance.lock`，重复启动退 0 并回同一个 PID）。每个并发工具调用各用一条 MCP 会话——同一条 zg 会话一次只处理一个 `tools/call`——空闲会话复用，agent 之间不排队。只有索引重建会占工作区写锁；检索最多等它 `rebuildWaitMs`（这是唯一的有界等待，不是启动等待）。不同 `ZVEC_GREP_HOME` 是不同 daemon，需各自配 `daemonUrl` 端口。
 - 就绪态按 60 秒 TTL 缓存一次对 `daemonUrl` 的 MCP initialize 握手（裸 HTTP POST，内存里有 token 时带 Bearer；HTTP 200 + `mcp-session-id` = 就绪）的结果。网络错、超时或非 200（含 401——token 不匹配不算就绪）一律按未就绪统一处理，绝不外抛基础设施故障；据此统一处理 `refresh=background`，并在 `zg_status` 输出尾与卡片各回显一行。探测由 `roots()` 读取接口、`zg_status` 与 `backgroundSupportFor` 发出，且不经 shell 沙箱——PID-namespace 隔离下宿主 daemon 仍照常探到。
 - 卡片的 `serverReady` 在卡片层只可能是 `true` / `false`——探测失败按未就绪统一处理，就绪行恒渲染。`undefined` 只会出现在旧快照的 `roots()` 原始载荷里（那一次探测压根没跑），实时卡片把它折成 `false`。想手动起一个共享 daemon 就在终端里跑 `zg --server on`。
-
-## <img src="https://api.iconify.design/lucide/network.svg?color=%23658EFF&height=22" height="22" width="22" align="absmiddle" alt="" /> 对外接口
-
-一枚官方 Typert Remote 命名空间 `zvecGrepRebuild`，注册在 apply fiber 上。没有 `/_dsh/*` 路由、没有 CSRF token、也不自带 body 上限——都由宿主 `/api` 网关承担。
-
-| 方法 | 入参 | 回执 |
-| --- | --- | --- |
-| `roots()` | - | `{ roots, serverReady }`——观测白名单加就绪行；探测失败折成 `false`（`undefined` 只标记旧快照里那次探测没跑过） |
-| `rebuild({ root })` | 一个绝对 root | `{ ok: true, jobId, reused? }` 或 `{ ok: false, error, status }` |
-| `status({ jobId })` | 本包发的作业号 | `{ status, exitCode, root, output }`（有沙箱时带 `sandbox`）或 `{ ok: false, error, status: 404 \| 503 }` |
-
-- `rebuild` 拒绝非 `/` 路径、白名单之外的 root、已消失的目录；无 `jobs` 服务时一条都不 spawn（503 那一条分支）。同根占位在第一个 `await` 前取——第二次点击跟随在跑的那条（`reused: true`），不会在同一份索引上再起一条 zg；启动失败归还占位，没有树会被永久标成「重建中」。
-- `status` 只认本包侧表里的 id（最近 10 条已落定记录，在跑的永不淘汰），别人的作业经它读不到。卡片每 2 秒轮询。拒绝里的 `status` 是**保留的语义码，不是 HTTP 状态**；三个方法都不把异常抛穿网关——一次被拒的调用对卡片只是一条笼统失败，会停掉还在跑的重建的轮询。
-- 并发由**宿主注册表**决定（实测默认未拥有桶 10）；满员时 `rebuild` 交回官方点名文案的拒绝，绝不杀在跑的重建。
 
 ## <img src="https://api.iconify.design/lucide/boxes.svg?color=%23658EFF&height=22" height="22" width="22" align="absmiddle" alt="" /> 后台作业
 
@@ -271,10 +219,13 @@ bundle 顺序也会决定这件事：alpha.3 起，多个 bundle 插入同名 `d
 
 ```sh
 pnpm install
-pnpm run check   # 类型检查（三个 tsconfig 程序）→ lint → 两个 bundle 构建 → 带覆盖率的测试 → 格式检查
+pnpm run check   # check:pre（门禁，只要源码）→ 两个 bundle 构建 → 带覆盖率的测试 → check:post（覆盖率、装配）
+pnpm run check:ci  # 同一条链去掉末尾 check:post —— CI 跑的就是这条；装配证据要真起宿主（721M），由本地 record --live 现取现写
 ```
 
+- CI 在 ubuntu / macOS / Windows 三格跑 `check:ci`（恰等于 `check` 去掉 `check:post`）；覆盖率门与装配冒烟只在本地 `check`。root 判据与命令行转义分别覆盖 POSIX 与 Windows，win32 夹具在任意宿主上跑。
 - 测试分三层：`test/*.test.ts`（单测 + mock 宿主上下文）、`test/integration/*`（真宿主服务，经 `ctx.tools.execute()` / 真 `fetch` 驱动）、`test/e2e/zg-cli.test.ts`（无插件无替身——构造出的命令行直喂**真 zg CLI**）。宿主契约的缺陷出在中间层：mock 上下文只会同意本包已经相信的事。
+- `test/integration/*` 与 `test/e2e/zg-cli.test.ts` 要 PATH 上有真 `zg`。`test/zg-available.ts` 会真跑一次 `zg --version` 并要求不低于 0.3.0——只判 `existsSync` 不够：垫片在、目标二进制缺时它照样「存在」，实际退 126。探针不通过时由 vitest 配置层在求值期把那两层整片移出收集面并当场说明，单元层照跑。CI 装了钉版的 `zg`（`ZG_VERSION`，见 `.github/workflows/ci.yml`），所以那两层在 CI 里是真跑。
 - 覆盖率四项 **100%**，分母是选进来的文件（`host.ts` + `lib/**`，以及卡片侧两个可单测源文件 `src/ui-messages.ts` / `src/rebuild-reader.ts`）；只有纯浏览器入口 `src/client-entry.ts` 在分母外，经 bundle 覆盖。
 - `host.js` / `client.js` 不入库；`prepare` / `prepack` 现产，两条测试拿磁盘产物与内存构建逐字节比。发布物不手改。
 - manifest 门（`test/publish-manifest.test.ts`）守发布清单：入口目标被 `files` 覆盖、宿主包不进 `dependencies`、`dsh-*` 精确钉、产物无本机路径。`test/dist-size.test.ts` 设体积预算，`test/readme-parity.test.ts` 钉两份 README 的结构对等。

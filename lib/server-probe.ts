@@ -50,7 +50,7 @@ async function drain(res: Response): Promise<void> {
   try {
     await res.body?.cancel();
   } catch {
-    // cancel 失败（连接已断/已消费）不是判据：释放失败不影响就绪判定。
+    // gates-allow: cancel 失败（连接已断/已消费）不是判据：释放失败不影响就绪判定。
   }
 }
 
@@ -113,7 +113,7 @@ async function probeServerReady(
         }),
       );
     } catch {
-      // 初始化通知发不出去不影响就绪判定（探测结论已确立）；半开会话由 daemon 侧超时收。
+      // gates-allow: 初始化通知发不出去不影响就绪判定（探测结论已确立）；半开会话由 daemon 侧超时收。
     }
     return true;
   } catch {

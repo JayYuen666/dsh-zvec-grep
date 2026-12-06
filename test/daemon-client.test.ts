@@ -67,6 +67,7 @@ function stubFetch(script: StubReply[]): {
 } {
   const log: LoggedCall[] = [];
   let index = 0;
+  // type-escape: undici fetch 的测试桩：形参按 unknown 收窄，返回 Response 后断言成 typeof fetch
   const impl = (async (url: unknown, init: unknown) => {
     const headers = (init as { headers?: HeaderBag }).headers ?? {};
     log.push({ url: String(url), headers });
@@ -177,6 +178,7 @@ describe("daemon-client 的并发会话", () => {
     }
     const log: BodyCall[] = [];
     let sessions = 0;
+    // type-escape: undici fetch 的测试桩：形参按 unknown 收窄，返回 Response 后断言成 typeof fetch
     const impl = (async (url: unknown, init: unknown) => {
       const headers = (init as { headers?: HeaderBag }).headers ?? {};
       const body: string = (init as { body?: string }).body ?? "";
@@ -239,6 +241,7 @@ describe("daemon-client 的并发会话", () => {
   it("空闲会话池超过上限时丢弃多余会话；后续调用仍复用空闲会话", async () => {
     let sessions = 0;
     let initializes = 0;
+    // type-escape: undici fetch 的测试桩：形参按 unknown 收窄，返回 Response 后断言成 typeof fetch
     const impl = (async (_url: unknown, init: unknown) => {
       const body: string = (init as { body?: string }).body ?? "";
       const request = JSON.parse(body) as { id?: number; method?: string };
@@ -414,6 +417,7 @@ describe("daemon-client 的协议层与中止路径", () => {
   it("外部 signal 在途触发中止 → onExternalAbort 路径，AbortError 上抛", async () => {
     const controller = new AbortController();
     const log: LoggedCall[] = [];
+    // type-escape: undici fetch 的测试桩：形参按 unknown 收窄，返回 Response 后断言成 typeof fetch
     const impl = (async (_url: unknown, init: unknown) => {
       log.push({ url: String(_url), headers: (init as { headers?: HeaderBag }).headers ?? {} });
       // 等 abort 信号落到 listener 再拒绝：模拟「请求在途时被外部取消」。
@@ -441,6 +445,7 @@ describe("daemon-client 的超时预算", () => {
   it("timeoutMs 到点：controller.abort() 触发，在途桩按 AbortError 收场", async () => {
     // 桩监听 init.signal：abort 落到 signal 才失败——与真实 fetch 的取消行为同形，
     // 于是 lib 里 post() 的 setTimeout abort 路径被真实走到。
+    // type-escape: undici fetch 的测试桩：形参按 unknown 收窄，返回 Response 后断言成 typeof fetch
     const impl = (async (_url: unknown, init: unknown) => {
       const { signal } = init as { signal?: AbortSignal };
       if (signal === undefined) {
@@ -464,6 +469,7 @@ describe("daemon-client 的超时预算", () => {
     // 每个请求都耗时 60ms、预算 120ms：共享截止时间在第二发（通知）到点就中止；
     // 若按请求各发一份 timeoutMs，三发都会成功——这条用例钉的正是两者的差别。
     const log: LoggedCall[] = [];
+    // type-escape: undici fetch 的测试桩：形参按 unknown 收窄，返回 Response 后断言成 typeof fetch
     const impl = (async (url: unknown, init: unknown) => {
       const body: string = (init as { body?: string }).body ?? "";
       const request = JSON.parse(body) as { id?: number; method?: string };
@@ -524,6 +530,7 @@ describe("daemon-client 的 token 与中止", () => {
   it("tokenOf 现取：每次调用都取当下值，undefined 即不带鉴权头", async () => {
     const log: LoggedCall[] = [];
     let token: string | undefined = "tok-1";
+    // type-escape: undici fetch 的测试桩：形参按 unknown 收窄，返回 Response 后断言成 typeof fetch
     const impl = (async (url: unknown, init: unknown) => {
       const headers = (init as { headers?: HeaderBag }).headers ?? {};
       log.push({ url: String(url), headers });
@@ -569,6 +576,7 @@ describe("daemon-client 的 token 与中止", () => {
     const controller = new AbortController();
     controller.abort();
     let calls = 0;
+    // type-escape: SSE 响应的 fetch 桩：按契约构造 Response 后断言成 typeof fetch
     const impl = (async () => {
       calls += 1;
       throw Object.assign(new Error("aborted"), { name: "AbortError" });
@@ -591,6 +599,7 @@ describe("daemon-client 的 token 与中止", () => {
     const controller = new AbortController();
     controller.abort();
     let calls = 0;
+    // type-escape: SSE 响应的 fetch 桩：按契约构造 Response 后断言成 typeof fetch
     const impl = (async () => {
       calls += 1;
       return new Response("", { status: 200 });

@@ -34,8 +34,8 @@
 // 发布态必须走产物：Node 对躺在 node_modules 里的 .ts 直接抛
 // ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING，而本包正是躺在 profile 的 node_modules 里被
 // 载入的。构建侧的逐字节新鲜度由 test/host-freshness.ts 钉住。
-// 运行时值导入只有 @jayyuen66/dsh-plugin-shared 的 lib 子路径、@deepseek-ai/schemastery、
-// @deepseek-ai/dsh-scope（routing.ts 的 scopeOf）与 @deepseek-ai/dsh-typert-protocol，且
+// 运行时值导入只有 @jayyuen66/dsh-plugin-shared 的 lib 子路径、@deepseek-ai/schemastery
+// 与 @deepseek-ai/dsh-typert-protocol，且
 // schemastery 必须是**宿主 fork**：只有它的 resolve
 // 会把标了 .volatile() 的字段包成 Volatile 引用（公共 schemastery 既没有 .volatile()，解析
 // 出来的也仍是普通值，设置卡写进去的值永远读不到）。
@@ -491,6 +491,24 @@ function stringifyJson(value: unknown): string | undefined {
   return JSON.stringify(value, null, 2);
 }
 
+/** 第二档：多数不可序列化值仍能被 String() 读成文本；连它也抛就用占位。 */
+function stringTextOf(value: unknown): string {
+  try {
+    return String(value);
+  } catch {
+    return "[unrenderable value]";
+  }
+}
+
+/** 把任意值降级成一段可渲染文本；循环引用 / BigInt / 自定义 toString 抛错都落到占位。 */
+function safeTextOf(value: unknown): string {
+  try {
+    return stringifyJson(value) ?? String(value);
+  } catch {
+    return stringTextOf(value);
+  }
+}
+
 function textBlock(value: unknown): TextBlock[] {
   // Record 解构读字面量键（绕开 dot-notation 与索引签名点访问的互斥）。
   const { text: textValue } = isRecord(value) ? value : {};
@@ -504,17 +522,7 @@ function textBlock(value: unknown): TextBlock[] {
   // 把这层收窄冲掉。官方把入参记为 JsonValue，但那是类型上的承诺、
   // 不是对跨边界值的校验：JSON.stringify 会在循环引用/BigInt 上抛错（单测直接喂这两种），
   // 故降级为 String(value)，再不行给占位。
-  let text: string;
-  try {
-    text = stringifyJson(value) ?? String(value);
-  } catch {
-    try {
-      text = String(value);
-    } catch {
-      text = "[unrenderable value]";
-    }
-  }
-  return [{ type: "text", text }];
+  return [{ type: "text", text: safeTextOf(value) }];
 }
 
 // 官方 ToolOutputDefinition.schema 收的是 dsh-tools 的受支持 JSON Schema 子集
@@ -765,7 +773,7 @@ async function probeZgVersion(
     const result = await execution.result();
     stdout = result.exitCode === 0 ? result.stdout.text : undefined;
   } catch {
-    stdout = undefined;
+    return undefined as ZgVersion | undefined;
   }
   return stdout === undefined ? undefined : tooOldZgVersion(stdout);
 }
@@ -908,7 +916,7 @@ function createDaemonHandle(options: {
         );
       }
     } catch (error) {
-      failure = redactToken(errorText(error), token);
+      return redactToken(errorText(error), token);
     }
     return failure;
   };
@@ -1033,7 +1041,8 @@ function registerDaemonShutdown(options: {
           await clearPersistedToken(tokenFile);
         }
       } catch {
-        // 尽力而为：见函数头。
+        // gates-allow: 卸载时停 daemon 是收尾动作，失败不影响卸载本身；token 文件按上一行
+        // 的约定保留下来，供下一次启动继续认证，所以这里没有需要上抛的调用方。
       }
     },
     "zvec-grep: daemon shutdown",
@@ -1887,11 +1896,11 @@ function ledgerKey(
   try {
     key = assertAbsoluteRoot(root, messages, platform);
   } catch {
-    key = undefined;
+    return undefined as string | undefined;
   }
   // win32 的 NTFS 默认大小写不敏感：同一个工作区换个大小写写法不应变成第二个白名单键。
   // 值里仍保留原写法（list() 交回卡片的是原始路径，不是比较键）。
-  return key === undefined || platform !== "win32" ? key : key.toLowerCase();
+  return platform === "win32" ? key.toLowerCase() : key;
 }
 
 /** 白名单条目：比较键 → 原写法与最后一次观测时刻。 */
@@ -2506,7 +2515,7 @@ async function runSearchViaDaemon(
       }));
     } catch (error) {
       const aborted = isRecord(error) && error["name"] === "AbortError";
-      // 传输层失败（网络层/会话失效，非用户取消）说明缓存里的「就绪」已经过时：失效它，
+      // gates-allow: 传输层失败（网络层/会话失效，非用户取消）说明缓存里的「就绪」已经过时：失效它，
       // 下一次调用重新探测。失败带上「是否取消」，auto 档据此决定要不要在同一次调用里
       // 回退 CLI；取消/超时不回退（等待已经花掉了，再跑一遍只会翻倍）。
       if (!aborted) {

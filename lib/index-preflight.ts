@@ -44,6 +44,45 @@ export function isUnusableFileCode(error: unknown): boolean {
 }
 
 /**
+ * 把「环境类故障」与「文件形状不合适」分开：不属于文件形状的错必须**原样上抛**。
+ *
+ * 单独成函数是为了这一档有可复跑的判据：真 fs 只在特定环境下才抛家庭码之外的错
+ * （EMFILE 要先把 fd 用尽、ELOOP 要真软链成环），跨平台造不出来。判别规则本身与平台无关，
+ * 因此把它抽成纯函数，由单测直接喂形状各异的错误对象固定住——比在某个平台上撞运气更可靠。
+ * @param error node:fs 抛出的原始错误（未做形状假设）
+ * @throws 原样抛出那个不属于文件形状的错误
+ */
+export function rethrowUnlessUnusableFile(error: unknown): void {
+  if (!isUnusableFileCode(error)) {
+    throw error;
+  }
+}
+
+/**
+ * 单条目预检：这个路径**当前进程读得了、且是普通文件**吗。
+ *
+ * 两种失败分开处置，且都用**返回值**而不是靠外层变量兜：
+ * - 文件形状不合适（不存在 / 无权限 / 是目录 / 父目录不是目录）⇒ 返回 `false`，由调用方点名该条目；
+ * - 环境类故障（fd 耗尽、符号链接成环……）⇒ `rethrowUnlessUnusableFile` 原样上抛，不伪装成「文件不可用」。
+ *
+ * 之所以要有显式的 `return false`：catch 一旦既不上抛也不返回，读代码的人就无法从函数形状
+ * 判断这条分支是「已处置」还是「忘了处置」——这是本仓门禁专门拦的静默吞异常形态。
+ * @param target 已解析成绝对路径的条目
+ * @returns 是否可用（可读的普通文件）
+ * @throws 环境类错误原样上抛
+ */
+function usableIgnoreFile(target: string): boolean {
+  try {
+    // 先判可读（不存在 / 无权限 / 父目录不可搜索都在这里抛），再判是普通文件（挡掉目录）。
+    accessSync(target, constants.R_OK);
+    return statSync(target).isFile();
+  } catch (error) {
+    rethrowUnlessUnusableFile(error);
+    return false;
+  }
+}
+
+/**
  * `ignoreFiles` 的可用性预检：模型给的第 N 条忽略文件必须是**当前进程读得了的普通文件**。
  *
  * 判据「读得了 + 是文件」合成**一次** try（accessSync 在前）：`statSync().isFile()` 对 mode 000
@@ -77,18 +116,7 @@ export function assertIgnoreFilesExist(
     // node:path 表达同一语义：绝对条目原样用，相对条目按 root 解析（顺带归一 `..`/`.`/
     // 重复分隔符）。文案只收解析后的目标，绝对条目不再被说成「在 root 下」。
     const target = path.isAbsolute(entry) ? entry : path.resolve(root, entry);
-    let usable = false;
-    try {
-      // 先判可读（不存在 / 无权限 / 父目录不可搜索都在这里抛），再判是普通文件（挡掉目录）。
-      accessSync(target, constants.R_OK);
-      usable = statSync(target).isFile();
-    } catch (error) {
-      if (!isUnusableFileCode(error)) {
-        throw error;
-      }
-      // 文件形状不合适：保留初始的 false，统一走下面那句文案。
-    }
-    if (!usable) {
+    if (!usableIgnoreFile(target)) {
       throw new Error(fill(messages.ignoreFileMissing, { path: target }));
     }
   }

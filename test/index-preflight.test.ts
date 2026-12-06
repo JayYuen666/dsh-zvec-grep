@@ -3,25 +3,22 @@
 // 预检自己的判据，不触任何 zg 进程。
 import { afterEach, describe, it } from "vitest";
 import assert from "node:assert/strict";
-import {
-  accessSync,
-  constants,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { assertIgnoreFilesExist, isUnusableFileCode } from "../lib/index-preflight.ts";
+import {
+  assertIgnoreFilesExist,
+  isUnusableFileCode,
+  rethrowUnlessUnusableFile,
+} from "../lib/index-preflight.ts";
 import { MESSAGES, fill } from "../lib/messages.ts";
 
 const zhMessages = MESSAGES.zh;
 
 /** 本轮建过的临时工作区；由 describe 里的 `afterEach` 逐个删掉。
  *  vitest 不清 os.tmpdir() —— 原来那句「由运行器环境兜底」不成立，反复跑会持续累积，
- *  而 ELOOP 那条留下的自指软链会让后续扫描多走一段冤枉路。 */
+ *  而符号链接环那一类夹具（现在住在 test/platform/posix/index-preflight-eloop.test.ts）
+ *  留下的自指软链会让后续扫描多走一段冤枉路。 */
 const created: string[] = [];
 
 /** 每个用例一座临时工作区（登记进 `created`，由 afterEach 负责回收）。 */
@@ -128,6 +125,25 @@ describe("assertIgnoreFilesExist", () => {
     assert.ok(thrown instanceof Error && thrown.message.includes(dir), "文案须点名那个目录");
   });
 
+  it("环境类故障原样上抛，不被说成「文件不存在」", () => {
+    // 家庭错误码之外的那一半：真 fs 只在特定环境下才抛（EMFILE 要先耗尽 fd、ELOOP 要真软链
+    // 成环），跨平台造不出来，所以判别规则抽成 rethrowUnlessUnusableFile 由这里直接喂形状。
+    // 原对象必须原样抛出——包一层就成了另一种错误，排查时看不到真实成因。
+    const environmentFailure = Object.assign(new Error("too many open files"), { code: "EMFILE" });
+    const thrown = thrownBy(() => {
+      rethrowUnlessUnusableFile(environmentFailure);
+    });
+    assert.equal(thrown, environmentFailure, "抛的就是收到的那一个对象，不是包装");
+
+    // 形状不合（非对象 / 无 code / 码非串 / 家庭码）一律当环境故障，同样原样上抛。
+    for (const shape of ["boom", 42, null, undefined, {}, { code: 42 }]) {
+      const received = thrownBy(() => {
+        rethrowUnlessUnusableFile(shape);
+      });
+      assert.equal(received, shape, "形状不合的被测值同样原样抛出");
+    }
+  });
+
   it("drop=true 整段跳过：坏条目不触发预检（构造器另有自己的互斥拒绝）", () => {
     // 不抛即放行：同一个条目在 drop=false 时必被拦（上一组用例），这里被跳过。
     assert.doesNotThrow(() => {
@@ -138,29 +154,4 @@ describe("assertIgnoreFilesExist", () => {
       );
     });
   });
-
-  const ELOOP_UNAVAILABLE = process.platform === "win32";
-
-  it.skipIf(ELOOP_UNAVAILABLE)(
-    "环境类故障（符号链接环 ELOOP）原样上抛，不被说成「文件不可用」",
-    () => {
-      // 自指软链让 accessSync 以 ELOOP 失败：把 fd 耗尽、符号链接成环这类与用户输入无关的
-      // 故障归并进「请给一个真实存在的文件」，会把排查引向错误的方向。
-      const root = workspace();
-      symlinkSync("loop", path.join(root, "loop"));
-      const probe = path.join(root, "loop");
-      assert.throws(
-        () => {
-          accessSync(probe, constants.R_OK);
-        },
-        (error: unknown) => (error as { code?: string }).code === "ELOOP",
-        "前置确认：夹具真的以 ELOOP 失败",
-      );
-      const thrown = thrownBy(() => {
-        assertIgnoreFilesExist({ root, ignoreFiles: ["loop"] }, root, zhMessages);
-      });
-      assert.ok(thrown !== undefined, "ELOOP 必须上抛，而不是被归进「文件不可用」");
-      assert.equal((thrown as { code?: string }).code, "ELOOP");
-    },
-  );
 });

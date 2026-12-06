@@ -35,6 +35,7 @@ const REBUILD_COMMAND = "zg --index /repo --rebuild";
 /** 最小依赖：方法在这些用例里只会走到「注册表缺席 / 空侧表 / 空白名单」三支。 */
 function depsOf(): ZvecRebuildDeps {
   return {
+    // type-escape: 宿主替身只实现被测路径用到的 shell/jobs 面
     host: {
       shell: {
         resolve: () => {
@@ -53,12 +54,14 @@ function depsOf(): ZvecRebuildDeps {
     // 只用到几处，但**按字段类型**转换而不是 `as never`：字段名写错、或这几处的签名
     // 变了，返回值就不满足 ZvecRebuildDeps，编译期当场红；`as never` 会把这些静默吃掉。
     platform: runtimePlatform(),
+    // type-escape: 空配置占位，按 ZgDeployConfig 断言；用例不读配置字段
     config: {} as unknown as ZgDeployConfig,
     messages: () => MESSAGES.zh,
     jobsOf: () => {
       void 0;
     },
     records: new Map(),
+    // type-escape: rebuilds 替身只实现 claim/release
     rebuilds: {
       claim: () => null,
       release: () => {
@@ -161,6 +164,7 @@ describe("官方 Typert Remote 源模式：重建服务", () => {
       },
     } as never;
     const attached = attachIndexWrite(
+      // type-escape: 重建循环的依赖替身按被测依赖面断言
       {
         jobsOf: () => ({
           list: () => {
@@ -205,6 +209,7 @@ describe("官方 Typert Remote 源模式：重建服务", () => {
         throw new Error("registry is gone");
       },
     };
+    // type-escape: 进程替身只实现 status/kill/done
     const proc = {
       status: "running",
       kill: (): boolean => {
@@ -216,6 +221,7 @@ describe("官方 Typert Remote 源模式：重建服务", () => {
     } as unknown as ShellExecution;
     const records = new Map<string, RebuildRecord>();
     const attached = attachIndexWrite(
+      // type-escape: 重建依赖替身按被测依赖面断言
       {
         host: {
           timer: {

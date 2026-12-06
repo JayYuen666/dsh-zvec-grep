@@ -2,6 +2,45 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The deviations below are deliberate: version headings carry no release date (publish times are recorded by the registry — `npm view <package> time`), and a release may add sections beyond the standard six, such as `Not changed, deliberately` and `Earlier`.
 
+## 0.1.25
+
+### alpha.4 宿主适配
+
+本版跟随 dsh `0.2.3-alpha.4` 宿主线。
+
+### Added
+
+- **门禁入口与三枚脚本。** `scripts/gates.mjs` 调 `gatesCli()`；`package.json` 增 `check:gates`（`node scripts/gates.mjs run --all`）、`check:close`（`run --close`，另跑 tests 与 lockfile）与 `check:report`（`run --report`，只报不阻塞），`check` 链改成两段式：`check:pre`（`run --pre`，16 道只要源码的门）排在 `build` 之前，所以带类型错误、lint 违规或格式差异的树不会先被打成产物；`check:post`（`run --post`，coverage 与 assembly-smoke）排在 `test` 之后——覆盖率门读的是 `test` 写出的 `coverage/coverage-summary.json`，排在它之前会把「产物旧于源码」判成红。`check:gates`（`run --all`）保留为一次跑全 18 道门的入口。
+- **检查器表。** `typecheckChecks` 逐条 `presetTsc`，覆盖三个程序（`tsconfig.json` / `tsconfig.client.json` / `tsconfig.build-scripts.json`）；`lintChecks` 为 `presetOxlint()` + `presetMarkdownlint(markdownlintConfigPath())` + `presetSvglint()`；`formatChecks` 为 `presetOxfmt()`。`unchecked` 白名单逐条写 `checkedBy` 与 `reason`：`.gitattributes` / `.gitignore` / `.npmrc` / `LICENSE` / `pnpm-lock.yaml`。
+- **`.gates/baseline.json` 入库，装配证据改为运行时生成。** 前者是 13 道门的棘轮基线（`lint` 不落条目，四道报告门只报不阻塞），装配冒烟的证据（真实宿主启动、探针 HTTP 200 且 JSON `ok` 为真、子进程存活）现在由 `node scripts/gates.mjs record --live` 现场取证写进 `.gates/assembly.json`，该路径已进 `.gitignore`、不再入库——证据证明的是「这台机器上的这一次」，提交进来只会让别人继承一份与自己产物无关的读数。CI 不跑这一段：它跑的是 `check:ci`（`check` 去掉末尾 `check:post`），装配证据由本机 `record --live` 现取现写。14 道门的基线条目现在全部为 0，`silent-skip` 也随之清空；棘轮只降不升，来源里再冒出 `skipIf` / `runIf` 会立刻撞红。
+- **`devDependencies` 增 `markdownlint-cli2` 与 `svglint`**（走根 catalog）。
+- **CI 装真 zg CLI。** `ci.yml` 与 `publish.yml` 各加 `env.ZG_VERSION: 0.3.1` 与一步「装真 zg CLI（真宿主 / 真 CLI 两层的前提）」：`npm install -g "@zvec/zvec-grep@${ZG_VERSION}"` 之后立刻 `command -v zg` 与 `zg --version`，让「装没装上、装上的是不是那一版」落成一行正向证据。钉到具体版本而非 `@latest` 的理由与 pnpm 同一条——浮动版本会让每周那一跑在没人动仓库的情况下换掉被对照的上游事实。本仓有两层（`test/integration/**` 与 `test/e2e/zg-cli*.test.ts`）要真 spawn `zg`，干净 runner 不装它时那两层被 `vitest.config.ts` 整片移出收集面；装上之后 CI 拿到的才是真跑的证据。装完后紧接着在临时工作区建一次 `--embedding local/potion-code-16m-v2` 的索引，把 31 MiB 权重预热进 `~/.zvec-grep`：不预热时重建与真实工具两层会在 60s 用例预算里边建索引边下载，红出来的是「作业没落定」而不是「缺权重」；重建接口台架的默认 embedding 也钉到同一枚权重，避免用例回落到 qwen 的百 MB 下载；真 zg 在场时 vitest 改为串行跑文件，别让 54 个真宿主共享同一份 daemon 与 CPU 把重建拖过 60s。
+
+### Changed
+
+- **发布 workflow 与 CI 同口径。** `publish.yml` 的验证步从完整 `check` 改为 `check:ci` + `node scripts/gates.mjs run --only coverage`：干净检出没有 `.gates/assembly.json`，完整 `check` 会在 assembly-smoke 判「无证据」而挡住发布；覆盖率仍由 coverage 门在打包前把关。
+- **Node.js 下限统一为 `>=24.22.3`。** `engines.node` 从 `^24.22.3 || >=26.13.1` 改为 `>=24.22.3`，两份 README 与生成物口径同步；宿主自身仍按自己的 `engines.node` 决定能否启动。
+- **Markdown 首次进 lint 面，存量 2 条清零。** `CHANGELOG.md` 的 MD032（列表前后缺空行）与 MD022（标题前后缺空行）就地改到 0；`markdownlint-cli2` 与 svglint 从此与 oxlint 并列在 `lint` 门里。
+- **类型逃逸逐处写理由。** 46 处 `as unknown as` 在同一行注释里补 `type-escape: <理由>`；`type-escapes` 门四类各自计数、各自只降不升，缺理由即红。
+- **静默吞异常的豁免显式化。** 22 处 catch 补 `gates-allow: <理由>`，写明为什么这里不处置异常；被免掉的命中仍进 `facts`，不再无声放过。
+- **自报跳过清零，门控上移到收集面。** 用例体内的 `it.skipIf` / `describe.skipIf` / `it.runIf` / `ctx.skip()` 全部移除（`test` / `lib` / `src` / `scripts` 零命中）；四类前置改由 `vitest.config.ts` 的 `test.exclude` 整片移出收集面，并在配置求值期用 `console.warn` 点名排除了什么、为什么：平台（win32 排除 `test/platform/posix/**`、非 darwin 排除 `test/platform/darwin/**`、当前用户是 root 时排除 `test/platform/posix/permission/**`）、真 `zg`（`test/zg-available.ts` 真 spawn `zg --version` 并比对版本下限，以前那个 `existsSync` 判据在垫片指向缺失二进制时是假绿）、本地嵌入权重（`test/integration/index/**`、`test/integration/rebuild-endpoints.test.ts`、`test/integration/tools-real.test.ts` 与 `test/e2e/zg-cli-index.test.ts`）。拆分时把混在同一文件里的两类前提分开：只要真 `zg` 的用例留在原文件，建索引的用例进 `index` 子目录。有/无权重两态实测（54 files / 974 tests、48 files / 922 tests）覆盖率都是 100%，分母没动。
+- **会话台架迁移到 alpha.4 会话包。** `SessionStore` 改为从 `@deepseek-ai/dsh-session-store` 值导入，devDependencies 同步；台架替身补 `session.readonlyView()` 的最小只读视图，使 `SandboxPolicyService.resolve` 能经 `sessionProjections` 读到会话状态，沙箱策略请求不再被降级掉。
+- **清理失效的 `@deepseek-ai/dsh-scope` 依赖与文案。** 源码/产物零引用，`package.json`、`host.ts` 注释、两份 README 与发布清单测试中的 `scopeOf`/`dsh-scope` 一并删除；中文「六者」改「五者」。
+- `engines.dsh`、peer 与开发钉版统一到 `0.2.3-alpha.4`；cordis / schemastery 随宿主族到 `4.2.0-alpha.3` / `3.20.0-alpha.3`，两份 README 同步。
+
+#### Tests
+
+- `shell-facts` 的沙箱策略用例恢复为「服务在场 → 请求带策略」；全量 vitest 通过，`host.js` / `client.js` 与版本号同步。
+
+The repository now runs behind the shared gate engine. `scripts/gates.mjs` is the single entry point: typecheck, lint, format, dependency cycles, secrets, silent skips, silent catches, coverage, runtime DDL, relative escapes, I/O fault tolerance, type escapes and the assembly smoke all come from `@jayyuen66/dsh-plugin-shared/tool/gates`, and this repo contributes only the checker tables and the whitelist.
+
+The rollout here landed in two batches. The entry point, the checker tables, the baseline files, the CI-side `zg` install and the move of every self-reported skip onto the collection surface are complete; `silent-skip` reads zero both in the source and in the baseline.
+
+### Docs
+
+- **README 精简。** 删除与设置卡重复的字段清单、内部装配细节与重复的 shared 下限段落；目录（TOC）退役，章节按「它做什么 → 安装 → 验证 → 不提供什么 → 用法/边界 → 设置 → 数据与隐私 → 已知边界 → 开发」收敛。
+- **结构收敛。** `支持面` 的 CI/平台事实并入开发段；安装段的依赖叙述合成两条；设置段的 schema 计数句保留（`readme-parity.test.ts` 判据）。
+
 ## 0.1.24
 
 shared moves to `^0.3.3` through the catalog (both READMEs and the notices follow); the dev-toolchain catalog and CI move to the current pins (oxfmt 0.81.0 / oxlint 1.96.0 / vite 8.4.1, pnpm 12.25.1).
@@ -13,6 +52,7 @@ shared moves to `^0.3.3` through the catalog (both READMEs and the notices follo
 ### Tests
 
 - `test/instance-lock.test.ts` 的单实例锁用例按 shared 0.3.3 的 `claimInstance` 契约拆成两条：`provide` 抛错但锁名随后读得到（被另一份抢走）→ 让路；`provide` 抛错且锁名读不到（fiber 已 dispose / 键非法）→ 原样上抛，异常实例保持同一性，不把整份插件安静关掉。
+
 ## 0.1.23
 
 ### Fixed

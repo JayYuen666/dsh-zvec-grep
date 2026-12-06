@@ -21,12 +21,13 @@
 //
 // 本文件不是测试文件（无 .test.ts 后缀 ⇒ 不会被 vitest 收集），导出的一切由四个 *.test.ts 消费。
 
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { zgOnPath } from "../zg-available.ts";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Context } from "@deepseek-ai/cordis";
 import { Context as CordisContext } from "@deepseek-ai/cordis";
-import { SessionStore } from "@deepseek-ai/dsh-session";
+import { SessionStore } from "@deepseek-ai/dsh-session-store";
 import { SessionProjectionRegistry } from "@deepseek-ai/dsh-session-projection";
 import { SystemPrompt } from "@deepseek-ai/dsh-system-prompt";
 import { ToolRuntime } from "@deepseek-ai/dsh-tools";
@@ -92,10 +93,23 @@ export class StubSettings {
 /** 一枚会话替身：只带本包真正读的 `agent.session.header.cwd`（与 dsh-tool-fs-search 同模式）。 */
 function agentOf(cwd: string, id = "sess-1"): BatchAgent {
   // 本包只读 session.header.cwd；给的是官方 Agent 的最小投影，不是完整实现。
-  // snapshotEvents 是官方 SandboxPolicyService.resolve 的 overrideOf 读会话
-  // sandbox/mode 事件所需的最小面：替身恒报「无事件」，策略随之落到部署默认档。
+  // alpha.4 起 `SandboxPolicyService.resolve` 经 `sessionProjections` 的 handle 读状态，
+  // 而投影按 `session.readonlyView()` 建 cell——替身必须给出与真实 Session 同形的只读视图
+  // （header + 空日志），否则 resolve 会以 `readonlyView is not a function` 降级成不带策略。
+  const header = { cwd };
+  const view = {
+    header,
+    inheritedEventCount: 0,
+    seq: 0,
+    snapshotEvents: () => [],
+    eventAt: (seq: number) => {
+      const events = view.snapshotEvents();
+      return events[seq];
+    },
+  };
+  // type-escape: 官方批量输入里的 Agent 面很大，这里只投影本包读取的 session 三枚成员
   return {
-    session: { id, header: { cwd }, snapshotEvents: () => [] },
+    session: { id, header, readonlyView: () => view, snapshotEvents: () => [] },
   } as unknown as BatchAgent;
 }
 
@@ -163,7 +177,9 @@ export async function startHost(
   const spillDir = mkdtempSync(path.join(tmpdir(), "zg-spill-"));
   const ctx = new CordisContext();
   const load = async (impl: unknown, config?: unknown): Promise<void> => {
+    // oxfmt-ignore
     await (
+      // type-escape: 调用宿主插件的 plugin 方法；ctx 是手工替身，只保留该方法
       ctx as unknown as { plugin: (impl: unknown, config?: unknown) => Promise<unknown> }
     ).plugin(impl, config);
   };
@@ -215,6 +231,7 @@ export async function startHost(
     }
     Object.assign(rowConfig, options.config);
     // 返回的是 Fiber 的 thenable 包装：await 等装载完成，同时拿到 dispose（卸载本插件）。
+    // type-escape: loader 替身按宿主 loader 面读取
     const loader = ctx as unknown as {
       plugin: (
         impl: unknown,
@@ -231,13 +248,15 @@ export async function startHost(
     // 装载失败不是「没有副作用」：临时目录已经建了，WebServer 可能已经绑上端口，先装好的
     // 官方服务 fiber 也已激活。全部收回再抛，否则真正的原因会被下一条用例的端口/残留作业盖掉。
     try {
+      // type-escape: 读 fiber.dispose 做清理；替身只实现 dispose
       await (ctx as unknown as { fiber: { dispose: () => Promise<void> } }).fiber.dispose();
     } catch {
-      // 装载半途失败时部分 fiber 可能根本没激活：dispose 再抛也不许盖住原始错误。
+      // gates-allow: 装载半途失败时部分 fiber 可能根本没激活：dispose 再抛也不许盖住原始错误。
     }
     rmSync(spillDir, { recursive: true, force: true });
     throw error;
   }
+  // type-escape: 读 webServer.port；替身只实现端口面
   const { port } = ctx.webServer as unknown as { port: number };
   const fiber = pluginFiber;
 
@@ -306,7 +325,9 @@ export async function startHost(
     outcome: "allowed-once" | "rejected" | "unavailable",
   ): ApprovalRequestEvent[] => {
     const asked: ApprovalRequestEvent[] = [];
+    // oxfmt-ignore
     const service = (
+      // type-escape: 宿主上下文替身按被测服务面断言
       ctx as unknown as {
         approval?: { request: (request: ApprovalRequestEvent) => Promise<unknown> };
       }
@@ -346,6 +367,7 @@ export async function startHost(
       abortAll();
       restorePatches();
       try {
+        // type-escape: 读 fiber.dispose 做清理；替身只实现 dispose
         await (ctx as unknown as { fiber: { dispose: () => Promise<void> } }).fiber.dispose();
       } finally {
         // 临时目录必须在 finally 里清：dispose 抛错时它才是唯一会泄漏的那种资源
@@ -386,36 +408,32 @@ export const TEST_EMBEDDING = "local/potion-code-16m-v2";
 
 /**
  * 本环境能不能造出「属主也读不了」的文件（mode 000）——「存在但读不了」那一档用例的前置。
- * 两种环境造不出，用到它的用例须跳过：root 绕过 DAC 权限（mode 000 对 root 仍可读，且真 zg 也
- * 读得了 ⇒ 本就不构成损坏）；windows 的 chmod 只翻只读位、并不挡属主读取。CI 的 ubuntu/macos
- * runner 非 root ⇒ 照跑。覆盖率不依赖这一档：host.ts 那句合并判据的 catch 由「不存在」跨平台钉住，
- * 可读性只是把同一条 catch 再走一遍，故 windows 那一格跳了它也不塌 100%。
+ * 两种环境造不出：root 绕过 DAC 权限（mode 000 对 root 仍可读，且真 zg 也读得了 ⇒ 本就不构成
+ * 损坏）；windows 的 chmod 只翻只读位、并不挡属主读取。判据本体在 test/permission-probe.ts
+ * （它只读 process.platform 与 process.getuid，能被 vitest.config.ts 在配置求值期安全加载；
+ * 本文件会拖进真 Cordis），这里原样转出同一份，避免配置层与测试层两处漂移。用它的那一层由
+ * 配置层按这条谓词整目录排除，用例正文里不再自报跳过。覆盖率不依赖这一档：host.ts 那句合并
+ * 判据的 catch 由「不存在」跨平台钉住，可读性只是把同一条 catch 再走一遍。
  */
-export function canMakeUnreadableFile(): boolean {
-  if (process.platform === "win32") {
-    return false;
-  }
-  return !(typeof process.getuid === "function" && process.getuid() === 0);
-}
+export { canMakeUnreadableFile } from "../permission-probe.ts";
 
 /**
  * 真 zg CLI 在不在 PATH 上。真宿主（integration）与端到端（e2e）两层要**真 spawn** zg（不是
- * 替身），而 CI 的干净 runner 没装它 ⇒ 那两层整体按这个谓词跳过（`describe.skipIf(!zgAvailable())`）；
- * 本机开发装了 zg 就照跑。只做「PATH 上找不找得到那个可执行名」这一档判定，不 spawn（省得为一次
- * 探测起进程），故用 existsSync 逐个 PATH 目录探；windows 上补 .cmd/.exe 两个后缀（那里 zg 多半也
- * 不是本仓 CI 的目标，但探得到就不误跳）。跳过后覆盖率不塌：本包判据由 mock 宿主那层
+ * 替身），所以判据是「把 zg --version 真跑起来、读得懂、且不低于运行期下限」——本体在
+ * test/zg-available.ts 的 probeZg()（spawnSync 真跑一次，结果 memo 住；windows 补 .cmd/.exe
+ * 候选名）。这里原样转出同一份，避免配置层与测试层两处漂移。
+ *
+ * 前置不满足时这两层由 vitest.config.ts 的 test.exclude 整片移出收集面，配置求值期还会打一行
+ * 说明排除了哪些文件；用例正文里不带任何条件跳过。移出后覆盖率不塌：本包判据由 mock 宿主那层
  * （test/host.test.ts）独立对齐到 100%，这两层只负责钉「上游 zg 的事实」。
  */
 export function zgAvailable(): boolean {
-  const pathVar = process.env["PATH"] ?? "";
-  const names = process.platform === "win32" ? ["zg.cmd", "zg.exe", "zg"] : ["zg"];
-  return pathVar
-    .split(path.delimiter)
-    .some((dir) => dir.length > 0 && names.some((name) => existsSync(path.join(dir, name))));
+  return zgOnPath();
 }
 
 /** 可控延迟：借道 Promise.withResolvers（运行时 Node≥22 可用，lib 类型上没有该静态成员）。 */
 export async function sleep(ms: number): Promise<void> {
+  // type-escape: 运行时探测 Promise.withResolvers；Node 类型面未声明时按可选面读取
   const constructor = Promise as unknown as {
     withResolvers: () => { promise: Promise<void>; resolve: () => void };
   };
@@ -452,6 +470,7 @@ export async function inOrder<TResult>(
  * 入参与输出都按官方契约给全（parameters + output { schema, render } + execute）。
  */
 export function registerDummyTools(host: Host, names: readonly string[]): void {
+  // type-escape: tools 替身只实现 register 面
   const tools = host.ctx.tools as unknown as { register: (definition: unknown) => () => void };
   for (const name of names) {
     tools.register({

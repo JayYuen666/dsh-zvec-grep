@@ -69,7 +69,7 @@ function ssePayloads(body: string): unknown[] {
       try {
         payloads.push(JSON.parse(json) as unknown);
       } catch {
-        // SSE 的 retry 提示等非 JSON 行：不是应答，跳过。
+        // gates-allow: SSE 的 retry 提示等非 JSON 行：不是应答，跳过。
       }
     }
   }

@@ -1,5 +1,9 @@
 {
   "extends": "@jayyuen66/dsh-plugin-shared/config/tsconfig.base.json",
+  "compilerOptions": {
+    // 测试面的 DOM 类型（happy-dom + react-dom/act）；宿主侧代码仍只该用 @types/node。
+    "lib": ["ES2024", "DOM", "DOM.Iterable"]
+  },
   "include": [
     "host.ts",
     "lib/**/*.ts",

@@ -11,8 +11,8 @@
   <a href="https://www.npmjs.com/package/@jayyuen66/dsh-zvec-grep"><img src="https://img.shields.io/npm/d18m/@jayyuen66/dsh-zvec-grep?style=flat-square" alt="npm downloads (total)" /></a>
   <a href="https://github.com/JayYuen666/dsh-zvec-grep/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/JayYuen666/dsh-zvec-grep/ci.yml?branch=main&style=flat-square&label=ci" alt="ci" /></a>
   <img src="https://img.shields.io/badge/license-MIT-4c1?style=flat-square" alt="MIT" />
-  <img src="https://img.shields.io/badge/node-%5E24.22.3%7C%7C%3E%3D26.13.1-4c1?style=flat-square&logo=nodedotjs&logoColor=white" alt="node" />
-  <img src="https://img.shields.io/badge/dsh-%5E0.2.3--alpha.3-658EFF?style=flat-square" alt="dsh" />
+  <img src="https://img.shields.io/badge/node-%3E%3D24.22.3-4c1?style=flat-square&logo=nodedotjs&logoColor=white" alt="node" />
+  <img src="https://img.shields.io/badge/dsh-%5E0.2.3--alpha.4-658EFF?style=flat-square" alt="dsh" />
   <a href="https://github.com/deepseek-ai/deepseek-harness"><img src="https://img.shields.io/badge/powered_by_dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white" alt="powered by dsh" /></a>
 </p>
 
@@ -31,37 +31,6 @@
 
 **A [dsh](https://github.com/deepseek-ai/deepseek-harness) plugin that gives the model semantic workspace search: three `zg_*` tools driving the local `zg` CLI (BM25 + vector + RRF), a search-first gate on grep/rg, and a settings card with daemon readiness and a rebuild button. The `zg` binary and the index stay on your machine.**
 
-## <img src="https://api.iconify.design/lucide/file-text.svg?color=%23658EFF&height=22" height="22" width="22" align="absmiddle" alt="" /> Contents
-
-- [ Contents](#-contents)
-- [ What it does](#-what-it-does)
-- [ Install](#-install)
-  - [ Shared version floor](#-shared-version-floor)
-- [ Verify it is live](#-verify-it-is-live)
-- [ What it does not provide](#-what-it-does-not-provide)
-- [ Enabling it in dsh](#-enabling-it-in-dsh)
-- [ Tools exposed to the model](#-tools-exposed-to-the-model)
-  - [zg\_search](#zg_search)
-  - [zg\_index](#zg_index)
-  - [zg\_status](#zg_status)
-  - [The rg switch](#the-rg-switch)
-  - [Root rules](#root-rules)
-- [ The search-first gate](#-the-search-first-gate)
-- [ Settings](#-settings)
-  - [Remote embedding](#remote-embedding)
-  - [Asking before an explicit root](#asking-before-an-explicit-root)
-- [ Support surface](#-support-surface)
-- [ External dependency](#-external-dependency)
-- [ Daemon (server mode)](#-daemon-server-mode)
-- [ Public interface](#-public-interface)
-- [ The background job surface](#-the-background-job-surface)
-- [ Data and privacy](#-data-and-privacy)
-- [ Known boundaries](#-known-boundaries)
-- [ FAQ](#-faq)
-- [ Development](#-development)
-- [ Feedback](#feedback)
-- [ License](#-license)
-
 ## <img src="https://api.iconify.design/lucide/shield.svg?color=%23658EFF&height=22" height="22" width="22" align="absmiddle" alt="" /> What it does
 
 - **Three model tools, one CLI underneath.** `zg_search` / `zg_index` / `zg_status` drive the `zg` CLI through the host shell. Transport defaults to `--mode auto`: server when the daemon is ready, silent fallback to direct otherwise - nothing starts a daemon for you.
@@ -78,17 +47,16 @@ dsh plugin --profile web add @jayyuen66/dsh-zvec-grep
 
 Remove with `dsh plugin --profile web remove @jayyuen66/dsh-zvec-grep`. The package is on the public npm registry; no credentials, no scoped-registry line.
 
-- **Node.js `^24.22.3 || >=26.13.1`** (ESM-only; `engines.node` follows the host floor, so an installer rejects a Node the host itself will not start on).
-- **Host `dsh` on the `0.2.3-alpha.3` line or later.** The host reads `engines.dsh` (`^0.2.3-alpha.3`) and it **decides alone** - with that field present, compatibility is judged before `peerDependencies` is ever consulted, prereleases included. Any `0.2.x` at or above `0.2.3-alpha.3` passes the host gate; strict npm peer resolution starts at `0.2.3-alpha.3`. `0.3.0` and later need the risk grant `dsh plugin --profile <p> allow-version <pkg>@<ver> --dsh-version <exact> --accept-risk`. The support window rolls: at publish time this package is checked against every released host version inside the window - the judgement is the host's `--dump-config` layer line for this package, while the settings card and its namespace calls are verified once in full on the release's development baseline - and re-verified once the window moves, so the version number in this bullet is not a standing promise.
-- **No `@deepseek-ai/*` under `dependencies`, by contract** (`test/publish-manifest.test.ts`). Profiles install with `nodeLinker: hoisted` and `autoInstallPeers: false`, so a host package there becomes a real second copy; `@deepseek-ai/dsh-tools` once keyed its scheduler with a plain `Symbol` on the `0.2.2` host line (removed in `0.2.3`), so **every native tool call throws** in that profile while build, typecheck and coverage stay green. The `@deepseek-ai/dsh*` peers carry the same support-window range (`^0.2.3-alpha.3`), while the exact pins in `devDependencies` are the compile-time discipline against a second host type surface - not a claim the host consults.
-- **Value imports are required peers.** `@deepseek-ai/schemastery` is the host fork (only its `resolve` wraps `.volatile()` fields); `@deepseek-ai/dsh-typert-protocol` provides `TypertRemoteService`, a class to `extends`; `@deepseek-ai/dsh-scope` provides `scopeOf` for the step-admission lookup; `@deepseek-ai/dsh-error` supplies the `HarnessError` base and `@deepseek-ai/dsh-atomic-write` the atomic writer; shared's text helper (`internal/tool/text`) value-imports `@deepseek-ai/dsh-output-retention`. Each sits in `peerDependencies` plus the same exact pin in `devDependencies` - missing one is `ERR_MODULE_NOT_FOUND` at load, not a graceful downgrade. `dependencies` holds `@jayyuen66/dsh-plugin-shared` and `zod` (the latter versioned through the umbrella catalog, used by the settings card's strict codecs).
-- **What ships**: `host.js`, `client.js`, `cordis.patch.yml`, `icon.svg`, both READMEs, `CHANGELOG.md`, `THIRD_PARTY_NOTICES.md`, `locale/zh.json` + `locale/en.json`, and `docs/` (both DETAIL files). Artifacts are rebuilt by `prepack`, never committed.
+- **Node.js `>=24.22.3`** (ESM-only; `engines.node` is this package's uniform floor; the host's own range still governs whether the host starts).
+- **Host `dsh` on the `0.2.3-alpha.4` line or later.** The host reads `engines.dsh` (`^0.2.3-alpha.4`) and it **decides alone** - with that field present, compatibility is judged before `peerDependencies` is ever consulted, prereleases included. Any `0.2.x` at or above `0.2.3-alpha.4` passes the host gate; strict npm peer resolution starts at `0.2.3-alpha.4`. `0.3.0` and later need the risk grant `dsh plugin --profile <p> allow-version <pkg>@<ver> --dsh-version <exact> --accept-risk`. The support window rolls: at publish time this package is checked against every released host version inside the window - the judgement is the host's `--dump-config` layer line for this package, while the settings card and its namespace calls are verified once in full on the release's development baseline - and re-verified once the window moves, so the version number in this bullet is not a standing promise.
+- **`dependencies` holds only `@jayyuen66/dsh-plugin-shared` and `zod`** (the latter versioned through the umbrella catalog for the card's strict codec); every `@deepseek-ai/*` package sits in peers (same `^0.2.3-alpha.4` window) plus same-pin dev entries, pinned by `test/publish-manifest.test.ts`. A missing value-imported host package (`schemastery`, `typert-protocol`, `dsh-error`, `atomic-write`, and `output-retention` via shared's text helper) is a load-time `ERR_MODULE_NOT_FOUND`.
+- **What ships**: `host.js`, `client.js`, `cordis.patch.yml`, `icon.svg`, both READMEs, `CHANGELOG.md`, `THIRD_PARTY_NOTICES.md`, `locale/` and `docs/`; `prepack` rebuilds the artifacts, which are never committed.
 
 ### <img src="https://api.iconify.design/lucide/arrow-down-to-line.svg?color=%23658EFF&height=22" height="22" width="22" align="absmiddle" alt="" /> Shared version floor
 
 If your profile pins `@jayyuen66/dsh-plugin-shared` with a pnpm `overrides` entry, that pin must be at least the version this package declares. A lower pin installs a copy without the names imported at runtime, and the host reports `N entries did not activate` with `does not provide an export named ...` at boot - installs fine, never loads, invisible to per-repository CI.
 
-Bundle order decides it too: from alpha.3 on, when several bundles insert the same `dsh-plugin-shared` row, the first bundle in `dsh.profile.bundles` that declares the dependency decides which copy loads. Keep that copy at or above the version this package declares, and upgrade mixed old/new plugin sets together. From this release on, the client stylesheets (`meta.stylesheets`), `ProgressBar` and the save-path `useInvalidFields.clear({ guard })` require shared `0.3.3` or later; the `^0.3.1` / `^0.3.2` ranges only keep older plugins compatible, so treat `0.3.3` as the effective floor for releases and single-repository CI.
+Bundle order decides it too: from alpha.3 on, when several bundles insert the same `dsh-plugin-shared` row, the first bundle in `dsh.profile.bundles` that declares the dependency decides which copy loads. Keep that copy at or above the version this package declares, and upgrade mixed old/new plugin sets together. From this release on, the client stylesheets (`meta.stylesheets`), `ProgressBar` and the save-path `useInvalidFields.clear({ guard })` require shared `0.3.4` or later (the gate engine entry `./tool/gates` used by `scripts/gates.mjs` is not in `0.3.3`); the `^0.3.1` / `^0.3.2` ranges only keep older plugins compatible, so treat `0.3.4` as the effective floor for releases and single-repository CI.
 
 ## <img src="https://api.iconify.design/lucide/circle-check.svg?color=%23658EFF&height=22" height="22" width="22" align="absmiddle" alt="" /> Verify it is live
 
@@ -189,12 +157,6 @@ Off by default: `allowRemoteEmbedding=false`, `remoteEmbeddingEndpoint=""`, `rem
 
 `requireApprovalForExplicitRoot=false` by default. When on, an explicit `root` that would pass via the ancestor/descendant branch triggers one user confirmation through `tools/pre-execute` and `ctx.approval`. The session workspace itself and already observed roots do not ask; invalid or out-of-scope roots stay refused. `never` presets reject deterministically, delegated subagents are pinned to `never`, and a missing approval service fails closed. The confirmation only ever adds a step.
 
-## <img src="https://api.iconify.design/lucide/monitor.svg?color=%23658EFF&height=22" height="22" width="22" align="absmiddle" alt="" /> Support surface
-
-- **POSIX and Windows hosts.** The root predicate accepts `/…` on POSIX and drive-letter (`C:\…`, `C:/…`) or UNC (`\\server\share\…`) paths on Windows; command construction uses `bash` single-quote escaping on POSIX and `pwsh` escaping on Windows; the grep/rg gate tokenizer follows the same dialect (backslash escapes on POSIX, backtick escapes and `rg.exe`/`grep.exe` names on Windows).
-- **Windows is covered by tests, not guessed.** Platform-injected win32 fixtures run on every host, and CI's `windows-latest` grid runs the real temp-workspace suites; the ubuntu job remains the only one that judges the 100% coverage thresholds (reasoning in `.github/workflows/ci.yml`).
-- **CI splits accordingly**: the ubuntu job is the full gate (including the four 100% coverage thresholds); other platforms run the same typecheck / lint / both bundle builds / full test suite / format check through `check:platform`, without judging coverage.
-
 ## <img src="https://api.iconify.design/lucide/cpu.svg?color=%23658EFF&height=22" height="22" width="22" align="absmiddle" alt="" /> External dependency
 
 - The binary dependency is **zg** (`npm install -g @zvec/zvec-grep`). Not on PATH → exit 127 → "zg is not installed or not on PATH", kept separate from "the sandbox runner never started".
@@ -209,20 +171,6 @@ Off by default: `allowRemoteEmbedding=false`, `remoteEmbeddingEndpoint=""`, `rem
 - **Several agents can search at the same time.** A host coalesces its own cold start into one `zg --server on`; multiple hosts sharing `ZVEC_GREP_HOME` share the singleton daemon (upstream `instance.lock`; a duplicate start exits 0 with the same PID). Each concurrent tool call uses its own MCP session - one zg session handles one `tools/call` at a time - and idle sessions are reused, so agents do not queue behind each other. Only an index rebuild holds the workspace write lock; searches wait for it up to `rebuildWaitMs` (that is the one bounded wait, not startup). Different `ZVEC_GREP_HOME` values mean different daemons, so give each one its own `daemonUrl` port.
 - Readiness is **explicit**: the result of one MCP initialize handshake against `daemonUrl` (plain HTTP POST, Bearer when the in-memory token exists; HTTP 200 + `mcp-session-id` = ready) is cached for 60 s. A network error, timeout or non-200 (401 included - a token mismatch is not ready) counts as "not ready", never an infrastructure error; it gates `refresh=background`, and is echoed once in `zg_status` output and once on the card. The probe is issued by the `roots()` read, `zg_status`, and `backgroundSupportFor`, and never goes through the shell sandbox, so a host-side daemon stays visible even under PID-namespace isolation.
 - The card's `serverReady` is `true` / `false` at the card layer — a failed or erroring probe counts as `false` ("probe failure means not ready"), so the readiness line always renders. `undefined` only survives inside the raw `roots()` payload of an older card snapshot; the live card folds it to `false`. To run a shared daemon manually, use `zg --server on` in a terminal.
-
-## <img src="https://api.iconify.design/lucide/network.svg?color=%23658EFF&height=22" height="22" width="22" align="absmiddle" alt="" /> Public interface
-
-One official Typert Remote namespace, `zvecGrepRebuild`, installed on the apply fiber. No `/_dsh/*` routes, no CSRF token, no package-owned body cap - the host `/api` gateway owns all of that.
-
-| Method | Input | Reply |
-| --- | --- | --- |
-| `roots()` | - | `{ roots, serverReady }` - observed whitelist plus the readiness line; the probe folds failure to `false` (`undefined` only marks an older snapshot where the probe never ran) |
-| `rebuild({ root })` | an absolute root | `{ ok: true, jobId, reused? }` or `{ ok: false, error, status }` |
-| `status({ jobId })` | a job id from this package | `{ status, exitCode, root, output }` (plus `sandbox` when present) or `{ ok: false, error, status: 404 \| 503 }` |
-
-- `rebuild` refuses non-`/`-rooted paths, roots outside the observed whitelist and vanished directories; with no `jobs` service nothing is spawned (503 arm). The per-root claim is taken before the first `await` - a second click follows the running rebuild (`reused: true`) instead of starting a second `zg` on the same index; a failed start releases the claim, so no tree stays "rebuilding".
-- `status` answers only for ids in this package's side table (the last 10 settled records; running ones are never displaced) - somebody else's job cannot be read through it. The card polls every 2 s. A refusal's `status` is a **retained semantic code, not an HTTP status**, and no method throws through the gateway - a rejected call would read as one generic failure and stop the polling on a rebuild that is still running.
-- Concurrency is decided by the **host registry** (measured default: the unowned bucket holds 10); when full, `rebuild` returns the official refusal naming the limit and never kills a running rebuild.
 
 ## <img src="https://api.iconify.design/lucide/boxes.svg?color=%23658EFF&height=22" height="22" width="22" align="absmiddle" alt="" /> The background job surface
 
@@ -271,10 +219,13 @@ A "rebuild workspace" run is one **unowned** job in the host's `ctx.jobs` (`kind
 
 ```sh
 pnpm install
-pnpm run check   # typecheck (three tsconfig programs) → lint → both bundle builds → vitest with coverage → format check
+pnpm run check   # check:pre (gates, source only) → both bundle builds → vitest with coverage → check:post (coverage, assembly)
+pnpm run check:ci  # same chain without the trailing check:post — what CI runs; assembly evidence needs a real host (721M) and is recorded locally
 ```
 
+- CI runs `check:ci` on ubuntu / macOS / Windows (exactly `check` minus `check:post`); the `coverage` gate and assembly smoke stay local to `check`. Root rules and command-line quoting cover POSIX and Windows, and the win32 fixtures run on every host.
 - Tests come in three tiers: `test/*.test.ts` (unit + mocked host context), `test/integration/*` (real host services driven through `ctx.tools.execute()` / actual `fetch`), and `test/e2e/zg-cli.test.ts` (no plugin, no mock - the built command lines against the **real zg CLI**). Host-contract bugs surface in the middle tier: a mocked context can only agree with what this package already believes.
+- `test/integration/*` and `test/e2e/zg-cli.test.ts` need a real `zg` on PATH. `test/zg-available.ts` runs `zg --version` once and requires at least 0.3.0 - a bare `existsSync` was not enough (a shim whose binary was gone exits 126 and still "exists"). When that probe fails, the vitest config layer drops both layers from collection and says so at evaluation time; the unit tier still runs. CI installs a pinned `zg` (`ZG_VERSION` in `.github/workflows/ci.yml`), so both layers really run there.
 - Coverage is **100%** across four metrics over the opted-in surface (`host.ts` + `lib/**` + the two card-side sources `src/ui-messages.ts` / `src/rebuild-reader.ts`); only the pure browser entry `src/client-entry.ts` stays outside the denominator and is exercised through the bundle.
 - `host.js` / `client.js` are not committed; `prepare` / `prepack` rebuild them and two tests compare the on-disk bundle against an in-memory build byte for byte. Never hand-edit the bundles.
 - Manifest gates (`test/publish-manifest.test.ts`) guard the published surface: entry targets covered by `files`, host packages out of `dependencies`, `dsh-*` pinned exactly, no local paths in artifacts. `test/dist-size.test.ts` budgets bundle bytes; `test/readme-parity.test.ts` keeps both READMEs structurally in sync.

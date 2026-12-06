@@ -44,6 +44,7 @@ const zhMessages = MESSAGES.zh;
 
 /** step 准入替身：生产只读 `declarations` 的名字面，这里按同一形状造。 */
 const toolStepWith = (...names: readonly string[]): NonNullable<GuardExecution["toolStep"]> =>
+  // type-escape: 声明式工具步骤的最小形状，按 GuardExecution 的 toolStep 断言
   ({ declarations: names.map((name) => ({ name })) }) as unknown as NonNullable<
     GuardExecution["toolStep"]
   >;
@@ -1058,6 +1059,7 @@ describe("rootSessionKeyOf（子代理与主代理共享一份配额）", () => 
 });
 
 const ctxWith = (service: unknown): Context =>
+  // type-escape: Context 替身只实现 get(workingDirectory)
   ({
     get: (name: string) => (name === "workingDirectory" ? service : undefined),
   }) as unknown as Context;

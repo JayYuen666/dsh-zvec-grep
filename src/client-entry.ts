@@ -365,12 +365,9 @@ function buildRebuildStatusRow(deps: CardDeps): ReactNode | null {
   if (rebuild.phase === "error") {
     return createElement(Callout, { tone: "err" }, rebuild.output);
   }
-  let displayText: string;
-  if (rebuild.output === "") {
-    displayText = rebuild.phase === "done" ? t("rebuildDone") : "";
-  } else {
-    displayText = rebuild.output;
-  }
+  // 轮询解析器保证 running 态的输出非空；空输出只可能是 done（或 error，已经在上面分支走掉），
+  // 所以这里只按输出判空，不重复判 phase。
+  const displayText = rebuild.output === "" ? t("rebuildDone") : rebuild.output;
   const panel = createElement(
     LogPanel,
     {
@@ -503,28 +500,6 @@ function buildCardBody(deps: CardDeps): ReactNode {
 }
 
 /** 显式字段写入（schema-coverage 门禁按 set('字段名') 字面量识别绑定）。 */
-function pushFieldWrite(
-  ops: Promise<boolean>[],
-  key: string,
-  draft: unknown,
-  set: (field: string, value: unknown) => Promise<boolean>,
-): void {
-  if (key === "defaultEmbedding") {
-    ops.push(set("defaultEmbedding", draft));
-  } else if (key === "defaultLimit") {
-    ops.push(set("defaultLimit", draft));
-  } else if (key === "hfEndpoint") {
-    ops.push(set("hfEndpoint", draft));
-  } else if (key === "enforceSearchFirst") {
-    ops.push(set("enforceSearchFirst", draft));
-  } else if (key === "grepBudgetPerSearch") {
-    ops.push(set("grepBudgetPerSearch", draft));
-  } else if (key === "unlockWindowMin") {
-    ops.push(set("unlockWindowMin", draft));
-  } else if (key === "transport") {
-    ops.push(set("transport", draft));
-  }
-}
 
 /** 读取器缺席时的可行动文案（只剩 ctx.get 缺席这一档；remote/命名空间的缺席由读取器现抛）。 */
 function requireReader(reader: RebuildReader | undefined, t: Translate): RebuildReader {
@@ -625,6 +600,7 @@ function useRebuild(t: Translate, reader: RebuildReader | undefined): RebuildVie
       try {
         await refreshAccess();
       } catch {
+        // gates-allow: 读不到权限按"没有权限"显示；挂载 effect 没有可返回的结果
         setAccess(NO_ACCESS);
       }
     })();
@@ -692,6 +668,7 @@ function useRebuild(t: Translate, reader: RebuildReader | undefined): RebuildVie
     try {
       await startOnce();
     } catch (error) {
+      // gates-allow: 重建启动失败已经显示在卡片上；事件回调没有可返回的结果
       stopPolling();
       setRebuild({ phase: "error", output: errorText(error) });
     }
@@ -759,7 +736,7 @@ function ZgCard(props: CardSlotProps): ReactNode {
         // 的 .default()，值源在 lib/limits.ts）
         ops.push(props.unset(key));
       } else {
-        pushFieldWrite(ops, key, draft, props.set);
+        ops.push(props.set(key, draft));
       }
     }
     try {
@@ -863,7 +840,7 @@ function ZgPanelSection(props: {
           setRoots(next);
         }
       } catch {
-        // 侧栏小节允许静默缺席：读不到就不画。
+        // gates-allow: 侧栏小节允许静默缺席：读不到就不画。
       }
     };
     void load();

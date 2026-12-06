@@ -60,13 +60,12 @@ async function fakePackage(
 
 /** 跑一次 evidence，把落下来的错误消息交回去（没抛就是 undefined）。 */
 async function messageOf(testFileUrl: string): Promise<string | undefined> {
-  let message: string | undefined;
   try {
     await hostFreshnessEvidence(testFileUrl);
   } catch (error) {
-    message = error instanceof Error ? error.message : String(error);
+    return error instanceof Error ? error.message : String(error);
   }
-  return message;
+  return undefined as string | undefined;
 }
 
 describe("hostFreshnessEvidence：builder 返回值的形状", () => {

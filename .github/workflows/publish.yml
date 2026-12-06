@@ -19,6 +19,10 @@ permissions:
 # 跨文件的 env，抬版本时与 ci.yml 那份一起动。
 env:
   PNPM_VERSION: 12.25.1
+  # 与 ci.yml 同一枚取值、同一条理由：真-zg 的两层（integration / e2e）靠 test/zg-available.ts
+  # 探 PATH，没装时 vitest 配置层把它们整片移出收集面（等于没跑）。发布前那次 check 正是要拦
+  # 「发出去才发现没验过」，所以 build job 也要装。抬版本时与 ci.yml 那份一起动。
+  ZG_VERSION: 0.3.1
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -178,7 +182,32 @@ jobs:
           # 只交结论、不交凭据：发布步据此决定导不导出 NODE_AUTH_TOKEN。
           printf 'use_static=%s\n' "$USE_STATIC" >> "$GITHUB_OUTPUT"
       - run: pnpm install --frozen-lockfile
-      - run: pnpm run check
+      # 装完依赖、跑 check 之前装真 zg：test/zg-available.ts 在配置求值期真起一次 `zg --version`，
+      # 没装时 vitest 配置层把 integration / e2e 两层整片移出收集面——发布前的 check 会绿，但绿的
+      # 是「少跑了两层」。步骤顺序与 ci.yml 一致：install → 装真 zg → check。
+      - name: 装真 zg CLI（真宿主 / 真 CLI 两层的前提）
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install -g "@zvec/zvec-grep@${ZG_VERSION}"
+          command -v zg
+          zg --version
+      # 测试用的 local/potion-code-16m-v2 不在干净 runner 上：缺它时 zg 会边建索引边下载
+      # 31 MiB，60s 的用例预算内落不定（实测红成「作业没落定」而不是「缺权重」）。这里先
+      # 在临时工作区建一次索引，把权重落进 ~/.zvec-grep；后面的 integration 用例按配置层
+      # 的 embeddingCached() 判定为可跑，不再把环境缺件读成代码缺陷。
+      - name: 预热测试 embedding（真索引两层的前提）
+        shell: bash
+        run: |
+          set -euo pipefail
+          ws="$RUNNER_TEMP/zg-model-preload"
+          mkdir -p "$ws"
+          printf 'preload\n' > "$ws/preload.txt"
+          zg --index "$ws" --embedding local/potion-code-16m-v2 --rebuild
+      # 干净检出没有 .gates/assembly.json：装配冒烟只能在本机 record --live 取证，所以发布前跑
+      # CI 形状；覆盖率判据不依赖宿主，紧跟一条 --only coverage 单独把关。
+      - run: pnpm run check:ci
+      - run: node scripts/gates.mjs run --only coverage
       # prepack 会重建 host.js 与 client.js（本包不产 .d.ts），产物不入库也发得出去。
       # 打包只在本 job 做一次：发布 job 拿到的就是这份字节，它自己不再跑任何仓库或依赖的代码。
       - name: 打包发布物
@@ -288,7 +317,7 @@ jobs:
       # 一个换行就变成「whoami 通过、publish 401」，两处必须是同一份清洗。
       # --provenance 取的是另一枚 id-token（audience 为 sigstore），与 npm 交换那枚互相独立，
       # 所以它不受 trusted publisher 是否已配影响；少了它，产物只剩 npm 自己的签名。
-      # --ignore-scripts：发布对象是 build job 已经打好、check 已经验过的那枚 tarball，
+      # --ignore-scripts：发布对象是 build job 已经打好、check:ci + coverage 门已经验过的那枚 tarball，
       # 直接把它交给 pnpm（tarball 参数），发布侧不重打包、也不执行仓库或依赖的代码。
       # pnpm 12 的 publish 不接受 --publish-wait-timeout（CI 实测参数解析即退 2），
       # 因此这里不带它；发布后由 registry 逐步可见。

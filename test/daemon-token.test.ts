@@ -1,7 +1,7 @@
 // lib/daemon-token.ts 的单元测试：路径解析、写入/读回、坏形状、权限与失败分支。
 import { describe, it } from "vitest";
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -88,36 +88,32 @@ describe("daemon token 持久化", () => {
     }
   });
 
-  it.skipIf(process.platform === "win32")("坏文件删不掉时交回候选值", async () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "zg-token-locked-"));
-    const locked = path.join(dir, "locked");
+  it("坏形状且删不掉时交回候选值（非空目录占住 token 路径）", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "zg-token-claim-blocked-"));
     try {
-      mkdirSync(locked);
-      const file = path.join(locked, "token");
-      writeFileSync(file, "broken");
-      chmodSync(locked, 0o500);
+      // 让 token 路径本身是一个非空目录：`wx` 撞 EEXIST（已是存在物），读回撞 EISDIR
+      //（读不出形状），最后由 rm 撞 ENOTEMPTY —— 三条判据在 win32 与 POSIX 上同形，
+      // 所以这一档不依赖权限位也能跑到。POSIX 侧「父目录只读导致 rm 失败」是等价的
+      // 另一条路径，住在 test/platform/posix/permission/daemon-token-mode.test.ts。
+      const blocked = path.join(dir, "token-as-directory");
+      mkdirSync(blocked);
+      writeFileSync(path.join(blocked, "occupied"), "x");
+
       const candidate = "g".repeat(48);
-      assert.deepEqual(await claimPersistedToken(file, candidate), {
+      assert.deepEqual(await claimPersistedToken(blocked, candidate), {
         token: candidate,
         owned: false,
       });
-    } finally {
-      chmodSync(locked, 0o700);
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it.skipIf(process.platform === "win32")("文件权限是 0600", async () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "zg-token-mode-"));
-    const file = path.join(dir, "token");
-    try {
-      await persistToken(file, "b".repeat(48));
-      assert.equal(statSync(file).mode.toString(8).slice(-3), "600");
+      assert.equal(readdirSync(blocked).length, 1, "删不掉的那个目录仍原样留着");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
+  // 目录只读时删不掉、以及写完的权限位是 0600 这两条只在 POSIX 语义下成立
+  // （Windows 的 chmod 只翻只读位、没有 0600），它们住在
+  // test/platform/posix/permission/daemon-token-mode.test.ts：收集面由 vitest.config.ts 的平台谓词
+  // 与权限谓词共同决定，用例正文不自报跳过。
   it("写不进去返回 false；清理失败不外抛", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "zg-token-fail-"));
     try {

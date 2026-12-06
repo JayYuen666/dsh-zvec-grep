@@ -3,27 +3,19 @@
 // stderr 降级提示），重建读取接口的两道锁（工作区白名单 + 目录存在），
 // 以及 search-first 门禁（真实 fs 临时索引目录 + 会话状态解锁）。
 //
-// 同步 fs（mkdtemp/mkdir/rm/exists）为门禁测试在真实临时目录建/清索引所必需
+// 夹具（Context 替身、设置投影、shell mock、工作区构造）单列在 test/host-harness.ts：
+// 平台与前置相关的用例按各自的前置分文件之后要共用同一份，留在本文件里就只有本文件能用。
+//
+// 同步 fs（mkdtemp/mkdir/rm/write）为门禁测试在真实临时目录建/清索引所必需
 // （root 现在要过 existsSync 预检，桩路径 /ws 会被判「目录不存在」），
 // 对应同步方法名已列入 oxlint.config.ts 的 node/no-sync ignores。可控延迟用
 // Promise.withResolvers（运行时 Node≥22 可用；lib=ES2024 无该静态成员故类型借道 cast）。
-import { describe, it, beforeAll, afterAll, beforeEach, vi, onTestFinished } from "vitest";
+import { describe, it, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import assert from "node:assert/strict";
-import {
-  existsSync,
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import vm from "node:vm";
-import { fileURLToPath } from "node:url";
-import { Context } from "@deepseek-ai/cordis";
-import { LocalJobRegistry } from "@deepseek-ai/dsh-jobs-local";
+import type { LocalJobRegistry } from "@deepseek-ai/dsh-jobs-local";
 // 命名导入：缓存工厂是导出的（单测直接钉命中/TTL/LRU 行为，不必经 fs 间接观测）。
 import plugin, {
   createIndexProbeCache,
@@ -33,7 +25,6 @@ import plugin, {
   INDEX_PROBE_CACHE_MAX,
   INDEX_PROBE_TTL_MS,
 } from "../host.ts";
-import { setServerProbeFetch } from "../lib/server-probe.ts";
 import { REBUILD_HISTORY_MAX } from "../lib/rebuild-remote.ts";
 import { DEFAULT_EMBEDDING } from "../lib/embedding-catalog.ts";
 import { MESSAGES, fill } from "../lib/messages.ts";
@@ -44,10 +35,76 @@ import {
   readPersistedToken,
   tokenFilePath,
 } from "../lib/daemon-token.ts";
-import { SECRET_EXCLUDE_GLOBS } from "../lib/argv-guard.ts";
 import { LOCK_BUSY_CODE } from "../lib/zg-errors.ts";
 import { CJK_RESIDUE } from "./cjk-residue.ts";
 import { codeBlankingStrings } from "./sync-write-support.ts";
+import {
+  INITIALIZED_METHOD,
+  UNCONFIGURED_REPORT,
+  freshReport,
+  SECRET_ARGS,
+  JOB_KIND,
+  MODELSCOPE_MIRROR,
+  SANDBOX_WORKSPACE_WRITE,
+  ZG_NOT_INSTALLED,
+  ZG_INDEX_DIR,
+  ZG_MANIFEST_FILE,
+  ZG_VERSION_COMMAND,
+  DEFAULT_DAEMON_URL,
+  SERVER_START_COMMAND,
+  SERVER_STOP_COMMAND,
+  SSE_CONTENT_TYPE,
+  TOKEN_LEAK_MESSAGE,
+  INDEX_COMMAND_PREFIX,
+  oldVersionRun,
+  REMOTE_EMBEDDING,
+  REMOTE_ENDPOINT,
+  EMBED_KEY_ENV,
+  FAKE_KEY,
+  withEnv,
+  makeIndexed,
+  RING_RETAIN_BYTES,
+  VIEW_CHARS,
+  LIVE_CAP,
+  STDERR_NOTE_CHARS,
+  FAMILY,
+  assertBareCutBites,
+  makeJobRegistry,
+  pumpTick,
+  settledTick,
+  noop,
+  configDict,
+  schemaDefaults,
+  volatileFormOf,
+  patchEntryId,
+  incompleteHosts,
+  captureWarn,
+  makeCtx,
+  trackDir,
+  tempDir,
+  wsForSuite,
+  INDEXED_SEARCH_COMMAND,
+  bareWs,
+  ws,
+  applyTo,
+  toolOf,
+  guardOf,
+  preExecuteOf,
+  reasonOf,
+  askExec,
+  allowVerdicts,
+  execOf,
+  trackRoot,
+} from "./host-harness.ts";
+import type {
+  GuardExec,
+  CapturedTool,
+  ShellRunResult,
+  MockProc,
+  ResolveRequest,
+  MockCtx,
+  SchemaNode,
+} from "./host-harness.ts";
 import type {
   RebuildRoots,
   RebuildSnapshot,
@@ -57,1008 +114,6 @@ import type {
   RebuildStatusResult,
 } from "../lib/rebuild-shape.ts";
 
-/** JSON-RPC 初始化通知的方法名（多处桩共用，避免同一字面量重复）。 */
-const INITIALIZED_METHOD = "notifications/initialized";
-
-/** 未配置索引时 zg 的 stdout 首句：多处用例共同引用同一份事实源。 */
-const UNCONFIGURED_REPORT = "? Workspace index is not configured";
-
-/** 「索引未就绪」那份 stdout 报告：多档用例共用，且不捕获任何外层变量。 */
-const freshReport = (): { text: string; truncated: boolean } => ({
-  text: UNCONFIGURED_REPORT,
-  truncated: false,
-});
-
-// 默认密钥排除的命令行形态（由 lib/argv-guard.ts 单一来源派生，避免两处硬编码漂移）。
-// 旗标是 --iglob 而非 --glob：大小写不敏感、且排在用户 iglob 之后，理由见 lib/cli.ts 的 pushIndexGlobs。
-const SECRET_ARGS = SECRET_EXCLUDE_GLOBS.map((globStr) => `--iglob '${globStr}'`).join(" ");
-
-/** host.ts 的 REBUILD_JOB_KIND（未导出，同值抄一份：改了名下面所有 id 字面量一起失效）。 */
-const JOB_KIND = "zvec-grep-rebuild";
-/**
- * 默认 HF 端点 = ModelScope 镜像（本环境 huggingface.co 不可达，是 load-bearing 的默认值）。
- * host.ts 的 schema 默认值（那条 `.default(...)`）在这里**独立**抄一份：prod 换端点，
- * 引用常量会跟着一起漂移成自证，抄一份才让下面每条断言先红。
- */
-const MODELSCOPE_MIRROR = "https://modelscope.cn/models";
-/** 沙箱模式：工作区可写（denied / runnerFailed 两类降级事实都挂在这一档上）。 */
-const SANDBOX_WORKSPACE_WRITE = "workspace-write";
-/** zg 未安装时 shell 的报错原文：那是**数据**，本包只透传/归类，不改写也不翻译它。 */
-const ZG_NOT_INSTALLED = "zg: command not found";
-/**
- * zg 索引库目录名（<root>/.zvec-grep/）。门禁用例要在真实临时目录里**造出**这个目录，
- * 故同值在本文件独立抄一份而不是引 lib/routing.ts 的 INDEX_DIR_NAME：prod 改名之后，
- * 引常量等于「造出来的目录名跟着一起改」→ 门禁照样命中，测试就永远不会红。
- */
-const ZG_INDEX_DIR = ".zvec-grep";
-/**
- * workspace manifest 文件名（<root>/.zvec-grep/manifest.json）。门禁只在**它也在场**时
- * 才认这个工作区建过索引——`.zvec-grep` 这个名字同时是 zg 全局 home 的目录名，只判目录
- * 会把祖先撞名的普通工作区误判成已建索引。同值独立抄一份，理由同上。
- */
-const ZG_MANIFEST_FILE = "manifest.json";
-
-/** 版本下限的探测命令（字面量与 host.ts 的 probeZgVersion 同源，改一处两边都红）。 */
-const ZG_VERSION_COMMAND = "zg --version";
-/**
- * 就绪探测打到的端点（与 host.ts readDaemonUrl 的缺省 daemonUrl 同值独立抄一份：
- * 改了端点，这里对「探测到底打哪」的断言要先红）。0.1.23 起就绪判据是对 daemonUrl 的
- * 一次 MCP initialize 握手（HTTP 200 = 就绪），不再经 shell 发 `--check-ready`。
- */
-const DEFAULT_DAEMON_URL = "http://127.0.0.1:7999/mcp";
-/** 自启/收尾命令（本包只在 transport=mcp 下发出）。 */
-const SERVER_START_COMMAND = "zg --server on";
-const SERVER_STOP_COMMAND = "zg --server off";
-/** 真 daemon 应答的媒体类型（MCP 桩共用）。 */
-const SSE_CONTENT_TYPE = "text/event-stream";
-/** 回执脱敏断言共用的消息（多处用例）。 */
-const TOKEN_LEAK_MESSAGE = "token 不得进工具回执";
-/** 索引通道命令前缀（多条用例共用同一份字面量）。 */
-const INDEX_COMMAND_PREFIX = "zg --index";
-/** 执行器缺席时替身抛的那句（三处共用：后台 spawn、就绪探测、版本探测）。 */
-const NO_EXECUTOR = "no such executor";
-/** 健康的本机 zg：恰好等于下限值，故默认放行（实机 stdout 就是这一行 + 换行）。 */
-const ZG_VERSION_OK = `${MINIMUM_ZG_VERSION}\n`;
-
-/**
- * 守护进程就绪探测的一发 HTTP 事实：打到的 URL 与随行的 Authorization 头
- * （无 token 时 undefined）。就绪判据 0.1.23 起是 HTTP initialize 握手，探测不再
- * 经 shell，所以记录的也是 HTTP 层形状（url/鉴权头），不是 ResolveRequest。
- */
-interface ServerProbeCall {
-  url: string;
-  authorization: string | undefined;
-}
-
-/** 一次健康的版本探测执行（stdout 只有版本号一行，实测形态）。 */
-function versionOkRun(): ShellRunResult {
-  return { exitCode: 0, stdout: { text: ZG_VERSION_OK }, stderr: { text: "" } };
-}
-
-/** 一次「探到太老的 zg」的执行：退出 0、stdout 是那个旧版本号。 */
-function oldVersionRun(version: string): ShellRunResult {
-  return { exitCode: 0, stdout: { text: `${version}\n` }, stderr: { text: "" } };
-}
-
-/** 本组反复用到的三个字面量：远程引用、端点、凭据所在环境变量名。 */
-const REMOTE_EMBEDDING = "qwen/text-embedding-v4";
-const REMOTE_ENDPOINT = "https://api.example.com/v1";
-const EMBED_KEY_ENV = "ZGTEST_EMBED_KEY";
-/** 凭据的字面值（一次性夹具，不是任何真实凭据）。 */
-const FAKE_KEY = "sk-forwarded";
-
-/**
- * 临时设一个环境变量，交回还原函数。
- * 还原走 Reflect.deleteProperty 而不是 `delete env[name]`：后者是动态键删除
- * （本仓 lint 明令禁止），而前者正是官方 scrubbedParentEnv 清理同名变量的写法。
- */
-function withEnv(name: string, value: string): () => void {
-  // 保存原值而不是只删：进程环境里本就存在同名变量（CI 预设）时，只删会把
-  // 用例结束后该变量的「原本就在」这一事实抹掉，污染后续用例。
-  const original = process.env[name];
-  process.env[name] = value;
-  return () => {
-    if (original === undefined) {
-      Reflect.deleteProperty(process.env, name);
-    } else {
-      process.env[name] = original;
-    }
-  };
-}
-
-/**
- * 在 root 下造出一个「真建过索引」的索引库（目录 + 清单）。
- *
- * 清单按**真实** workspace manifest 的形状写（实测上游形状），且 `rootPaths` 真的指回这个
- * root：探测判据现在要校验清单结构与根路径覆盖，`{}` 那种占位会被判成「这不是一份索引」，
- * 于是所有依赖「已建索引」前提的用例都会掉进穷举通道。
- */
-function makeIndexed(root: string): void {
-  mkdirSync(path.join(root, ZG_INDEX_DIR), { recursive: true });
-  // 0.3.0 的 manifest 形状（实测现量）：indexVersion=2，根路径在
-  // sourceRoot.recordedPath（0.2.x 的 manifestVersion/rootPaths 已不存在）。
-  writeFileSync(
-    path.join(root, ZG_INDEX_DIR, ZG_MANIFEST_FILE),
-    `${JSON.stringify({
-      sourceRoot: { recordedPath: root, recordedUsername: "tester" },
-      scan: {
-        globs: [],
-        included_formats: [],
-        excluded_formats: [],
-        include_hidden: false,
-        follow_symlinks: false,
-        max_depth: null,
-        max_file_size_bytes: null,
-        use_default_ignores: true,
-        ignore_files: [],
-        nested_git: true,
-      },
-      indexVersion: 2,
-      storageGeneration: "00000000-0000-0000-0000-000000000000",
-      createdTime: 0,
-      updatedTime: 0,
-    })}\n`,
-  );
-}
-/**
- * 官方环形缓冲的**字节**留存上限（宿主默认值，按官方件现解——见下面 `registryDefaults`，
- * 它在 installed `@deepseek-ai/dsh-jobs-local` 的 `DEFAULT_RETAIN_BYTES` 上取值）。
- * 换装前这里是本包自己的 `JOB_OUT_MAX_BYTES`（名义字节、实按 UTF-16 码元）；换装后
- * 裁剪归注册表，本包只在 4000 字符的尾窗那一步按码元计数，两套单位不再混用。
- */
-/** 注册表配置里本文件要用到的四件默认值。 */
-interface RegistryDefaults {
-  maxConcurrentJobsPerOwner: number;
-  retainBytes: number;
-  settledRetainBytes: number;
-  pumpPollMs: number;
-}
-
-/**
- * 宿主装载期怎么解析 `LocalJobRegistry.Config`，这里就怎么取默认值：走官方件的
- * `~standard.validate`（实测 `validate({})` ⇒ `{10, 262144, 16384, 150}`，给部分覆盖会
- * 与默认合并）。为什么不在测试里照抄这些数：本文件钉的是**官方件的行为**，抄来的默认值
- * 只给我的理解作证——宿主哪天改容量或留存窗，测试仍绿而真宿主行为已经变了。
- * 这也是本仓那条门律（"不靠抄来的字面量成立"）在本包的落地。
- */
-function registryDefaults(row: Partial<RegistryDefaults> = {}): RegistryDefaults {
-  const parsed = (
-    LocalJobRegistry.Config as unknown as {
-      "~standard": {
-        validate: (value: unknown) => { issues?: unknown; value: RegistryDefaults };
-      };
-    }
-  )["~standard"].validate(row);
-  assert.equal(parsed.issues, undefined, "官方默认值面应能被官方 schema 解析");
-  return parsed.value;
-}
-
-const HOST_DEFAULTS = registryDefaults();
-const RING_RETAIN_BYTES = HOST_DEFAULTS.retainBytes;
-const VIEW_CHARS = 4000;
-/** 注册表容量（宿主默认，按 owner 计；本包作业一律未拥有 ⇒ 共用这一桶）。 */
-const LIVE_CAP = HOST_DEFAULTS.maxConcurrentJobsPerOwner;
-/**
- * 泵拍间隔：测试里压到 25ms（宿主默认 150ms，实测）。压小不是取巧——它让**每一条**输出
- * 用例都真的走一遍注册表的周期泵，而不是只看落定前那最后一次排水。复核抓到的
- * 变异（把偏移读错一位、或每拍重灌全文）正是只有周期拍才咬得住的那种。
- */
-const PUMP_MS = 25;
-/** host.ts 的 `STDERR_NOTE_CHARS`（未导出，这里同值抄一份）：上限哪天改动，下面那条
- *  注脚用例的 `assertBareCutBites` 会先红，不会静默误判通过。 */
-const STDERR_NOTE_CHARS = 400;
-
-// ── 代理对夹具（C4：入会话日志的截断）───────────────────────────────────────
-// 缺陷定义与 ocr-review 同源：宿主把工具结果持久化进会话日志，一枚孤立高/低代理会让
-// 该会话之后的每次 Messages 请求整体失败。本包的输入是**仓库文件内容**（全系统 CJK 密度
-// 最高的那道流），所以这不是理论路径。
-//
-// FAMILY = 👨‍👩‍👧‍👦，11 枚码元（4 枚代理对 + 3 枚裸 ZWJ）：周期不是 2 的幂，
-// 于是"固定预算切在第几枚"是可算的，不必靠运气落在合法边界上。
-const FAMILY = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466}";
-/** 用例的牙齿：先证明**这一处不校正代理对的切法确实切开了代理对**，否则整条用例断的是空气
- *  （本分支已被这种误判通过夹具骗过一次，shared/test/text.test.ts 与 ocr-review 的代理
- *  用例都带同款自守）。`cut` 必须是与被测实现同一刀法、不校正代理对的 slice 结果。 */
-function assertBareCutBites(cut: string): void {
-  assert.equal(
-    cut.isWellFormed(),
-    false,
-    "裸 slice 没切开代理对 ⇒ 切点落在合法边界上，本用例对 no-op 实现也会绿",
-  );
-}
-
-// ── 宿主替身 ──────────────────────────────────────────────────────────────
-
-interface MockExec {
-  signal?: AbortSignal;
-  // header 的形状与官方 SessionHeader 对齐到本包真读的那三位：cwd（会话工作区）、
-  // parentSession（来源）与 origin（唯一分类依据；只有 subagent 才共享委派树配额）。
-  agent?: {
-    session?: {
-      id?: unknown;
-      header?: { cwd?: unknown; parentSession?: unknown; origin?: unknown };
-    };
-  } | null;
-}
-
-interface GuardExec extends MockExec {
-  name?: unknown;
-  arguments?: unknown;
-}
-
-/** 宿主 webServer.register 收到的路由：这里只关心路径（断"一条路由也没注册"）。 */
-interface CapturedRoute {
-  path: string;
-  handler: unknown;
-}
-
-interface CapturedTool {
-  name: string;
-  description: string;
-  parameters: Record<string, unknown>;
-  /** 官方 `ToolDefinition.isConcurrencySafe?(args)`：调度阶段宿主按它决定串行还是并行。 */
-  isConcurrencySafe?: (args: unknown) => boolean;
-  /** 官方 `ToolDefinition.timeoutMs`：宿主 timeout 策略按它给每次调用套墙钟截止。 */
-  timeoutMs?: number;
-  /** 官方 `ToolDefinition.presentCall?(args)`：调用态卡片，宿主在 execute 之前画。 */
-  presentCall?: (args: unknown) => {
-    card?: string;
-    title?: string;
-    kind?: string;
-  };
-  execute: (args: unknown, exec?: MockExec) => Promise<unknown>;
-}
-
-interface StdoutShape {
-  text: string;
-  truncated?: boolean;
-  spillPath?: string;
-}
-
-interface ShellRunResult {
-  exitCode: number | null;
-  timedOut?: boolean;
-  aborted?: boolean;
-  stdout: StdoutShape;
-  stderr: { text: string; truncated?: boolean };
-  sandbox?: {
-    mode: "read-only" | "workspace-write" | "danger-full-access";
-    denied: boolean;
-    /** "" 是刻意的探测：经序列化的运行态数据可能交回空串，归因层必须当「没配」。 */
-    enforcement?: "full" | "partial" | "";
-    runnerFailed?: boolean;
-  };
-}
-
-/** 官方 SubprocessOutputReader 的本用例形状（observed 那条不被消费的路径）。 */
-interface MockReader {
-  readFrom: (fromByte: number) => {
-    text: string;
-    nextOffset: number;
-    lossy: boolean;
-    spillPath?: string;
-  };
-}
-
-interface MockProc {
-  status: "running" | "completed" | "killed";
-  exitCode: number | null;
-  /** 0.1.7 ShellProcess 的信号名（自然退出为 null）：官方作业的 detail 用它。 */
-  signal: string | null;
-  done: Promise<void>;
-  resolveDone: () => void;
-  /** 追加一段执行器已捕获的输出。observed 的读者按 **UTF-8 字节**偏移切，与官方件一致。 */
-  emit: (channel: "stdout" | "stderr", text: string) => void;
-  /**
-   * 让某一通的读者出故障（复刻执行器侧的两种边角）：
-   *  - `lossy`：请求的偏移已滑出在内存尾部 ⇒ 官方契约是交回留存尾并打 lossy；
-   *  - `throw`：读者直接抛（进程已被回收一类）。官方泵对此**此后不再排这一路**（实测），
-   *    所以本包的源必须自己兜住。
-   */
-  failRead: (channel: "stdout" | "stderr", mode: "lossy" | "throw") => void;
-  /** 0.1.7 的非消费观察者接口：本包的 pull source 从这里读，与 readOutput 互不偷字节。 */
-  observed: { stdout: MockReader; stderr: MockReader };
-  kill: () => boolean;
-  killCount: number;
-  sandbox?: {
-    mode: "read-only" | "workspace-write" | "danger-full-access";
-    denied: boolean;
-    enforcement?: "full" | "partial" | "";
-    runnerFailed?: boolean;
-  };
-  /** 0.1.7 ShellExecution 的前台投影：后台 job 从不 await 它。 */
-  result: () => Promise<ShellRunResult>;
-}
-
-/** resolve 请求的本用例视角镜像（含 0.1.7 的 deadline 策略字段与 stdout 上限）。 */
-interface ResolveRequest {
-  command: string;
-  workdir?: string;
-  timeoutMs?: number;
-  stdoutMaxBytes?: number;
-  onExpiry?: string;
-  /** 官方 `ShellExecRequest.sandboxPolicy`：zvec 必须把会话策略原样带过去。 */
-  sandboxPolicy?: unknown;
-  env?: Record<string, string>;
-}
-
-interface ShellMock {
-  resolveCalls: ResolveRequest[];
-  /**
-   * 版本下限探测（`zg --version`）的请求单。**刻意不排进 resolveCalls**：那是各用例断言
-   * 命令形态（命令文本/workdir/env）的地方，把基础设施探测混进去会让这些断言被一次
-   * 与被测行为无关的调用顶掉。单独记录下来，断言探测行为时看这里。
-   */
-  versionProbeCalls: ResolveRequest[];
-  /** 版本探测这一次执行要交回的结果；undefined = 健康的本机 zg（下限值本身）。 */
-  zgVersionResult: ShellRunResult | undefined;
-  /** 版本探测这一次执行直接抛错（模拟执行器缺席/spawn 失败）：同样必须按「读不懂」放行。 */
-  versionProbeThrows: boolean;
-  /**
-   * 守护进程就绪探测（HTTP initialize 握手）的记录（与 versionProbeCalls 同一个理由：
-   * 它是基础设施的一次自检，不该占被测命令的队列，也不该混进 resolveCalls 的断言里）。
-   */
-  serverProbeCalls: ServerProbeCall[];
-  /** 就绪探测（initialize 握手）收到的 AbortSignal（独立超时断言用，与 calls 一一对应）。 */
-  serverProbeSignals: AbortSignal[];
-  /** 守护进程就绪态：缺省 false（未就绪＝直连模式），要 background 用例显式改 true。 */
-  serverReady: boolean;
-  /** 自启用：置 true 后第二次就绪探测起读 true（第一发仍 false）——拉起→重探的窗口
-   *  从测试外部钉不住（重探紧跟 spawn），让 mock 自己翻面。 */
-  serverReadyAutoFlip: boolean;
-  /** 就绪探测这一发直接抛错（模拟网络层失败/abort）：按未就绪处理，绝不外抛。 */
-  serverProbeThrows: boolean;
-  /** 钉死应答状态码（401 用例）：置值后忽略 serverReady，一律回这个状态。 */
-  serverProbeStatus: number | undefined;
-  /** 回 200 但**不带** mcp-session-id 应答头：对端不是预期的 MCP 面，必须算未就绪。 */
-  serverProbeOmitSessionHeader: boolean;
-  /** notifications/initialized 补发这一支直接抛错：初始化通知失败不得改判就绪。 */
-  serverProbeNoticeThrows: boolean;
-  runResults: ShellRunResult[];
-  startCalls: ResolveRequest[];
-  startedProcs: MockProc[];
-  startThrows: "none" | "error" | "alien";
-  /**
-   * N>0 ⇒ 从第 N 次后台 spawn 之后本包再也拿不到注册表（复刻"handler 在 await 里让出一拍，
-   * 那期间 jobs 那一行被换掉"）。判据放在 `get` 里、按 `startCalls` 的条数算，不引新状态。
-   */
-  vanishJobsAfterExecute: number;
-  resolve: (spec: ResolveRequest) => unknown;
-  /** 0.1.7 唯一的执行入口（取代 run/start）：前台取 handle.result()，后台留 handle。 */
-  execute: (spec: unknown) => Promise<MockProc>;
-}
-
-interface MockCtx {
-  /** volatile 引用背后的活值：测试改它 = 设置卡改值（宿主写进同一枚引用，读侧立刻生效）。
-   *  初值即导出 Config 的逐字段 `.default()`（复刻 cordis 装载期填默认的那一步）。 */
-  settingsValue: Record<string, unknown>;
-  /**
-   * describe() 里 `ns === 'locale'` 那一行的 value（官方 dsh-client-locale 拥有的命名空间文档）。
-   * 缺省 = 该行不存在（没装官方 locale 插件 / 条目没被投影）→ 宿主按中文默认出文案。
-   */
-  localeDocument?: Record<string, unknown>;
-  /** settings.configure 的调用记录（页面策略 + owner fiber）。 */
-  configureCalls: { presentation: { auto?: boolean }; owner: unknown }[];
-  /** 本插件 fiber 的替身：configure 的 owner 必须原样带回它（断言用）。 */
-  fiber: { id: string };
-  toolsRegistered: CapturedTool[];
-  guardFns: ((exec: GuardExec) => string | undefined)[];
-  sections: { name: string; order: number; text: string }[];
-  routes: CapturedRoute[];
-  unregistered: string[];
-  effectDisposers: (() => unknown)[];
-  noWebServer: boolean;
-  /** webServer 替身的 `host` 成员（官方唯一可读的非回环信号，installed dsh-host-webserver
-   *  d.ts `:50`）。缺省 undefined = 没声明绑到哪张网卡 ⇒ `servingNonLoopback` 恒 false；
-   *  不设这一位的话，那道锁在真实接线上从没被拨开过。 */
-  webServerHost?: string;
-  /** true ⇒ ctx.get("jobs") 交不出注册表（宿主没装 dsh-jobs-local 的那一档）。 */
-  noJobs: boolean;
-  /** 官方注册表的实现本身（见 makeJobRegistry）；重建作业的真身都在它里面。 */
-  jobs: LocalJobRegistry;
-  /** 已登记的作业号，按登记顺序（位置语义的唯一来源，见 withJobIdSink）。 */
-  jobIds: string[];
-  /** 官方会话存储的活会话表：`id -> 它的父会话 id`（无父不出现在表里）。 */
-  sessionLinks: Record<string, string>;
-  /** 会话分类（与 sessionLinks 同键）：只有 subagent 才沿 parentSession 共享配额。 */
-  sessionOrigins: Record<string, string>;
-  /** true ⇒ ctx.get("sessions") 交不出会话存储（宿主没装 dsh-session 的那一档）。 */
-  noSessions: boolean;
-  shell: ShellMock;
-  settings: {
-    /** 页面策略登记：宿主用它决定要不要自动生成表单页（0.1.7 起本包唯一的 settings 写侧动作）。 */
-    configure: (presentation: { auto?: boolean }, owner?: unknown) => () => void;
-    /** 跨命名空间读的官方入口：本包只用它取 locale.preference（文案语言）。 */
-    describe: () => { ns: string; value: unknown }[];
-  };
-  tools: {
-    register: (def: CapturedTool) => void;
-    guard: (fn: (exec: GuardExec) => string | undefined) => void;
-  };
-  systemPrompt: { section: (sec: { name: string; order: number; text: string }) => void };
-  timerCalls: { fn: () => void; ms: number }[];
-  timer: { timeout: (fn: () => void, ms: number) => () => void };
-  get: (name: string) => unknown;
-  /** 官方服务注册口（Remote 服务构造时用）；替身只把它存进 services。 */
-  reflect: { provide: (name: string, instance: unknown) => () => void };
-  /** 经 reflect.provide 注册的服务（`ctx.get` 的兜底读取接口）。 */
-  services: Record<string, unknown>;
-  /** ctx.on(event, handler)：登记事件监听；替身按事件名分桶保存，供 preExecuteOf 串联瀑布。 */
-  on: (
-    event: string,
-    handler: (exec: GuardExec, next: () => Promise<unknown>) => unknown,
-  ) => () => void;
-  /** 取某个事件名下的监听器（按注册顺序）：preExecuteOf 串联瀑布用。 */
-  eventHandlers: (event: string) => ((exec: GuardExec, next: () => Promise<unknown>) => unknown)[];
-  effect: (factory: () => (() => void) | undefined) => void;
-  /** ctx.inject(deps, fn)：cordis 立即用带齐依赖的子上下文回调一次（这里就是 ctx 自己）。 */
-  inject: (deps: readonly string[], attach: (child: unknown) => void) => void;
-}
-
-/** 可控延迟：借道 Promise.withResolvers（运行时 Node≥22 可用）。 */
-function deferred(): { promise: Promise<void>; resolve: () => void } {
-  const constructor = Promise as unknown as {
-    withResolvers: () => { promise: Promise<void>; resolve: () => void };
-  };
-  return constructor.withResolvers();
-}
-
-/**
- * 官方注册表的**实现本身**，不是假件。
- *
- * 为什么不用假件：本包这次换装删掉的是自己实现过的环形缓冲、容量与淘汰，替身若按"我以为的官方
- * 语义"写，测试就是在给我的理解作证——换装类改动最典型的误判通过。直接起官方件，卡片契约
- * （status 词表、shown/total、已截断/缓冲区溢出两条打标）就被钉在真行为上；官方改了语义，
- * 这里先红。
- *
- * 默认值全部经官方 schema 现解（只把泵拍压小，理由见 PUMP_MS），构造器吃已解析 config。
- */
-function makeJobRegistry(): LocalJobRegistry {
-  return new LocalJobRegistry(new Context(), registryDefaults({ pumpPollMs: PUMP_MS }));
-}
-
-/**
- * 官方发的作业号是 `<kind>-<randomUUID 前 16 位>`（不是 `<kind>-<序号>`），所以用例里任何
- * "第 n 条"的位置语义都只能来自**登记时收下的号**。这枚壳把 start 的返回值按序记进 sink，
- * 位置由发起顺序决定、与后来的淘汰无关。
- */
-function withJobIdSink(registry: LocalJobRegistry, sink: string[]): LocalJobRegistry {
-  const start = registry.start.bind(registry);
-  registry.start = (spec: Parameters<LocalJobRegistry["start"]>[0]) => {
-    const id = start(spec);
-    sink.push(String(id));
-    return id;
-  };
-  return registry;
-}
-
-/**
- * 等过一拍注册表的周期泵。pull source 的增量是由泵搬进环形缓冲的（实测：start 里同步跑第一拍，
- * 之后每 pumpPollMs 一拍），所以"起了进程 + 进程产出了输出"与"卡片读得到输出"之间隔着
- * 至少一拍——不等这一拍就等于在测最后一次排水，那正是复核点出的盲区。
- */
-async function pumpTick(): Promise<void> {
-  const gate = deferred();
-  setTimeout(gate.resolve, PUMP_MS * 3);
-  return gate.promise;
-}
-
-/**
- * 官方落定排在 `proc.done` 的微任务链上（producer done → 收尾排水 → settle），而本文件
- * 的 handler 是**同步**调用的：不给事件循环一次机会，投影读到的还是"在跑"。
- * setImmediate 是一次宏任务 ⇒ 之前的所有微任务（含注册表落定）都已跑完。
- */
-async function settledTick(): Promise<void> {
-  const gate = deferred();
-  setImmediate(gate.resolve);
-  return gate.promise;
-}
-
-/** 占位方法：只需要「存在且是函数」，不需要行为。 */
-function noop(): void {
-  void 0;
-}
-
-// ── 导出 Config schema 的内省工具（0.1.7 隐式注册的三条判据都从这里来）────────
-//
-// 为什么不照抄字段名：命名空间与可编辑字段在 0.1.7 都是宿主**从 schema 反推**的，
-// 测试再照抄一份就成了第三份真相——漂移的是测试，不是代码。
-
-/** Config schema 的字段节点（读 meta/type/dict 用，不复制 schema 结构）。 */
-interface SchemaNode {
-  type?: string;
-  meta?: Record<string, unknown>;
-  dict?: Record<string, SchemaNode>;
-}
-
-/** 导出 Config schema 的 dict（唯一来源：字段名与元数据都从宿主实际读的那份来）。 */
-function configDict(): Record<string, SchemaNode> {
-  return (plugin.Config as unknown as SchemaNode).dict ?? {};
-}
-
-/** 导出 Config schema 的字段名清单（唯一来源：不手写，漏字段就是测试的事）。 */
-const CONFIG_KEYS: string[] = Object.keys(configDict());
-
-/** 逐字段 schema 默认 —— 等价于 0.1.6 交给 `settings.register(ns, schema, { base })`
- *  的那份底座，0.1.7 把它搬到了 schema 的 `.default()` 上（少一层「底座」）。 */
-function schemaDefaults(): Record<string, unknown> {
-  return Object.fromEntries(
-    Object.entries(configDict()).map(([key, field]) => [key, field.meta?.["default"]]),
-  );
-}
-
-/**
- * 复刻宿主 packages/settings/settings/src/schema.ts 的 volatileForm()：
- * 「自身标了 volatile」或「是 object 且子树里有可编辑字段」的字段才进表单。
- * @returns 顶层 object 时给表单字段名清单；叶子可编辑时给 []；
- *  null = 该子树没有任何可编辑字段 → 宿主 describe() 会整条跳过本条目
- *  （settings/src/index.ts 里 `volatileForm(schema)` 空判即 `return []` 的那一处），写入则抛
- *  `has no volatile fields`（同文件的那句 throw）。
- *  （用 null 而不是 undefined 表"没有"：本仓 lint 的 consistent-return 配了
- *  `treatUndefinedAsUnspecified`，`return undefined` 记作无值返回、与 `return []` 冲突。）
- */
-function volatileFormOf(node: SchemaNode): string[] | null {
-  if (node.meta?.["volatile"] === true) {
-    return [];
-  }
-  if (node.type !== "object") {
-    return null;
-  }
-  const kept = Object.entries(node.dict ?? {}).flatMap(([key, child]) =>
-    volatileFormOf(child) === null ? [] : [key],
-  );
-  return kept.length === 0 ? null : kept;
-}
-
-/** cordis.patch.yml 里的裸条目 id —— 0.1.7 的 settings 命名空间就是它。
- *  读文件而不是抄常量：卡片 namespace / 端点 / 命名空间三处都按它对齐，
- *  写死会让测试与包体漂移。 */
-function patchEntryId(): string {
-  const yml = readFileSync(fileURLToPath(new URL("../cordis.patch.yml", import.meta.url)), "utf8");
-  const ids = Array.from(
-    yml.matchAll(/^\s*-\s+id:\s*(?<id>\S+)\s*$/gmu),
-    (row) => row.groups?.["id"] ?? "",
-  );
-  assert.ok(ids.includes("dsh-plugin-shared"), "shared 供应行必须使用固定 id");
-  const id = ids.find((candidate) => candidate !== "" && candidate !== "dsh-plugin-shared");
-  assert.ok(
-    typeof id === "string" && id.length > 0,
-    "cordis.patch.yml 里没有本包的裸 `- id:` 条目",
-  );
-  return id;
-}
-
-/**
- * isZvecGrepHost 的失败样本：非对象、空对象、有壳无方法、少某一位——
- * 守卫必须逐一识破，apply 才可能在错注入时硬报错而不是运行到一半崩。
- */
-function incompleteHosts(): unknown[] {
-  const full = {
-    settings: { describe: noop, configure: noop },
-    shell: { resolve: noop, execute: noop },
-    tools: { register: noop, guard: noop },
-    systemPrompt: { section: noop },
-    timer: { timeout: noop },
-    get: noop,
-    on: () => noop,
-  };
-  return [
-    null,
-    5,
-    "host",
-    {},
-    { ...full, get: 0 },
-    { ...full, timer: {} },
-    { ...full, shell: { ...full.shell, execute: undefined } },
-    { ...full, tools: { ...full.tools, guard: 0 } },
-    { ...full, systemPrompt: { ...full.systemPrompt, section: null } },
-    { ...full, settings: [] },
-    // describe 是 0.1.7 跨命名空间取 locale 偏好的唯一入口：缺了它文案语言无从可查，
-    // 守卫必须在 apply 当场识破，而不是让第一次工具调用去撞 undefined。
-    { ...full, settings: { configure: noop } },
-  ];
-}
-
-/**
- * 临时接管 `console.warn`，把每一行收进 `sink` 并交回还原函数。
- *
- * 为什么需要它：本仓根 `pnpm check` 的噪点表把「测试期间漏出的 console 输出」判成一条噪点，
- * 而「让路」那一支按设计就要 warn 一行给用户看。捕获而不是静音，顺带把「确实说了一声」
- * 变成可断言的判据（真静音会让"忘了告知"也照样绿）。
- * @param sink 收到的每一行
- * @returns 还原 `console.warn` 的函数
- */
-function captureWarn(sink: string[]): () => void {
-  const spy = vi.spyOn(console, "warn").mockImplementation((...args: unknown[]): void => {
-    sink.push(args.map(String).join(" "));
-  });
-  return (): void => {
-    spy.mockRestore();
-  };
-}
-
-/**
- * 就绪探测的 HTTP 桩：形状对齐 lib/server-probe.ts 的 probeServerReady 的真实 fetch 调用面
- * （(url, init) 交回一个带 status 的 Response；200 必须带 mcp-session-id 应答头，
- * 否则 host 侧的头校验会把一切就绪用例判红）。按 shell 的开关回答：
- * serverProbeThrows → 直接抛错（网络层失败/abort 都算这一支）；
- * serverProbeStatus 钉死 → 无视 serverReady 一律回该状态码（401 用例）；
- * 其余 → serverReady 的翻面语义（serverReady / serverReadyAutoFlip）。
- * 每一发 initialize 把 url、Authorization 头与 init.signal 记进 serverProbeCalls /
- * serverProbeSignals（无 token 时 authorization 记 undefined）。就绪成立后 host 会
- * 补发 notifications/initialized——那一发是收尾不是判据，回 202、不进计数数组。
- */
-function makeServerProbeFetch(
-  shell: ShellMock,
-): (url: unknown, init?: unknown) => Promise<Response> {
-  return async (url: unknown, init?: unknown): Promise<Response> => {
-    const typedInit = init as
-      | { headers?: Record<string, string>; body?: string; signal?: AbortSignal }
-      | undefined;
-    const authorization =
-      typedInit?.headers?.["Authorization"] ?? typedInit?.headers?.["authorization"];
-    if (typedInit?.body?.includes(INITIALIZED_METHOD) === true) {
-      if (shell.serverProbeNoticeThrows) {
-        throw new Error(NO_EXECUTOR);
-      }
-      return new Response("", { status: 202 });
-    }
-    shell.serverProbeCalls.push({
-      url: String(url),
-      authorization: typeof authorization === "string" ? authorization : undefined,
-    });
-    if (typedInit?.signal !== undefined) {
-      shell.serverProbeSignals.push(typedInit.signal);
-    }
-    if (shell.serverProbeThrows) {
-      throw new Error(NO_EXECUTOR);
-    }
-    let status: number;
-    if (shell.serverProbeStatus !== undefined) {
-      status = shell.serverProbeStatus;
-    } else if (shell.serverReadyAutoFlip && shell.serverProbeCalls.length > 1) {
-      status = 200;
-    } else {
-      status = shell.serverReady ? 200 : 503;
-    }
-    if (status !== 200 || shell.serverProbeOmitSessionHeader) {
-      return new Response("probe stub", { status });
-    }
-    return new Response("probe stub", { status, headers: { "mcp-session-id": "probe-session" } });
-  };
-}
-
-function makeCtx(): MockCtx {
-  /** 与 ctx.jobs 同一份数组：登记一条就追加一枚号（见 withJobIdSink）。 */
-  const jobIds: string[] = [];
-  /** ctx.on 登记的事件监听（按事件名分桶）：pre-execute 那道用户确认闸就落在这里。 */
-  const eventListeners = new Map<
-    string,
-    ((exec: GuardExec, next: () => Promise<unknown>) => unknown)[]
-  >();
-  const shell: ShellMock = {
-    resolveCalls: [],
-    versionProbeCalls: [],
-    zgVersionResult: undefined,
-    versionProbeThrows: false,
-    serverProbeCalls: [],
-    serverProbeSignals: [],
-    serverReady: false,
-    /** 自启用：置 true 后第二次就绪探测起读 true（第一发仍 false）——拉起→重探的
-     *  窗口从测试外部钉不住（重探紧跟在 spawn 之后），让 mock 自己翻面。 */
-    serverReadyAutoFlip: false,
-    serverProbeThrows: false,
-    serverProbeStatus: undefined,
-    serverProbeOmitSessionHeader: false,
-    serverProbeNoticeThrows: false,
-    runResults: [],
-    startCalls: [],
-    startedProcs: [],
-    startThrows: "none",
-    vanishJobsAfterExecute: 0,
-    resolve(spec) {
-      if (spec.command === ZG_VERSION_COMMAND) {
-        shell.versionProbeCalls.push(spec);
-      } else {
-        shell.resolveCalls.push(spec);
-      }
-      return spec;
-    },
-    // 0.1.7：execute 是前后台唯一入口。判据沿用宿主自身的分工——runForeground 必带
-    // timeoutMs（deadline），后台 rebuild 不带（shell 契约：后台不应用超时）。
-    async execute(rawSpec) {
-      // 官方 execute 的入参在替身上是 unknown（官方 abstract Service 的方法子集投影），
-      // 这里只读两个字段，故先收成最小形状而不是断言成某个具体请求类型。
-      const spec = rawSpec as { command: string; timeoutMs?: number };
-      const isVersionProbe = spec.command === ZG_VERSION_COMMAND;
-      const isBackground = spec.timeoutMs === undefined;
-      if (isBackground) {
-        if (shell.startThrows === "error") {
-          throw new Error(NO_EXECUTOR);
-        }
-        if (shell.startThrows === "alien") {
-          // 跨 realm 抛出的 Error：本域 `instanceof Error` 为 false，走 String() 兜底
-          vm.runInNewContext("throw new Error('boom from another realm')");
-        }
-        shell.startCalls.push(rawSpec as ResolveRequest);
-      }
-      if (isVersionProbe && shell.versionProbeThrows) {
-        throw new Error(NO_EXECUTOR);
-      }
-      const dfr = deferred();
-      // 两条流各自的"已捕获全文"与故障开关：形状对齐官方 SubprocessOutputReader，
-      // 于是本包那条 read(fromByte) 的偏移算得对不对，是真的能被测出来的。
-      const captured: Record<"stdout" | "stderr", string> = { stdout: "", stderr: "" };
-      const faults: Record<"stdout" | "stderr", { lossy: boolean; throws: boolean }> = {
-        stdout: { lossy: false, throws: false },
-        stderr: { lossy: false, throws: false },
-      };
-      const reader = (channel: "stdout" | "stderr"): MockReader => ({
-        readFrom: (fromByte) => {
-          if (faults[channel].throws) {
-            throw new Error("already reaped");
-          }
-          const bytes = Buffer.from(captured[channel], "utf8");
-          return {
-            text: bytes.subarray(Math.min(fromByte, bytes.length)).toString("utf8"),
-            nextOffset: bytes.length,
-            lossy: faults[channel].lossy,
-          };
-        },
-      });
-      const proc: MockProc = {
-        status: "running",
-        exitCode: null,
-        signal: null,
-        done: dfr.promise,
-        resolveDone: dfr.resolve,
-        emit: (channel, text) => {
-          captured[channel] += text;
-        },
-        failRead: (channel, mode) => {
-          if (mode === "lossy") {
-            faults[channel].lossy = true;
-            return;
-          }
-          faults[channel].throws = true;
-        },
-        observed: { stdout: reader("stdout"), stderr: reader("stderr") },
-        kill: () => {
-          proc.killCount += 1;
-          return true;
-        },
-        killCount: 0,
-        // 前台投影：队列按序消费（保持旧 run() 「发起时 shift」的取值次序）。
-        // 版本探测**不吃这条队列**：它不是被测命令的结果，是基础设施的一次自检；
-        // 混进队列会让每条断言命令结果的用例都被一次无关探测顶掉。
-        // （就绪探测 0.1.23 起走 HTTP，不再到 shell，这里不再有它的分支。）
-        result: async () => {
-          if (isVersionProbe) {
-            return shell.zgVersionResult ?? versionOkRun();
-          }
-          return (
-            shell.runResults.shift() ?? {
-              exitCode: 0,
-              stdout: { text: "OK" },
-              stderr: { text: "" },
-            }
-          );
-        },
-      };
-      if (isBackground) {
-        shell.startedProcs.push(proc);
-      }
-      return proc;
-    },
-  };
-  // 0.1.23 起就绪探测走 HTTP（对 daemonUrl 的 initialize 握手），不再经 shell。
-  // 把桩装进 lib/server-probe.ts 模块级的 setServerProbeFetch：注意它是**最近一次
-  // makeCtx 生效**（gate 在探测时现读模块级变量）。本文件里 ctx2 一类用法都是顺序性的
-  // （造完即用），若出现「造 ctx2 后回头用 ctx」的用例，探测会落到 ctx2 的桩上——那是
-  // 用例自己的错。
-  setServerProbeFetch(makeServerProbeFetch(shell));
-  const ctx: MockCtx = {
-    services: {
-      // 宿主常态：sandbox-policy 服务在。默认给一份能解析的策略，免得每条结果都挂
-      // 「策略未下发」尾注；要验降级三档的用例各自删掉或替换这一位。
-      sandboxPolicy: {
-        resolve: () => ({ mode: "danger-full-access", workspaceRoot: "/tmp" }),
-      },
-    },
-    // 复刻 cordis 装载期的结果：volatile 字段的活值 = Config schema 的逐字段默认。
-    // 用例要改设置就改这张表（引用现读，等价于用户在设置卡上写了一次）。
-    settingsValue: schemaDefaults(),
-    configureCalls: [],
-    fiber: { id: "zvec-grep-fiber" },
-    toolsRegistered: [],
-    guardFns: [],
-    sections: [],
-    routes: [],
-    unregistered: [],
-    effectDisposers: [],
-    noWebServer: false,
-    noJobs: false,
-    jobs: withJobIdSink(makeJobRegistry(), jobIds),
-    jobIds,
-    sessionLinks: {},
-    sessionOrigins: {},
-    noSessions: false,
-    shell,
-    settings: {
-      configure: (presentation: { auto?: boolean }, owner?: unknown) => {
-        ctx.configureCalls.push({ presentation, owner });
-        return (): void => {
-          void 0;
-        };
-      },
-      // 0.1.7 唯一的跨命名空间读：只投影本包用到的 ns/value 两列。
-      // localeDocument 缺省 = 该行不存在（没装 client-locale）→ 中文默认。
-      describe: () =>
-        ctx.localeDocument === undefined ? [] : [{ ns: "locale", value: ctx.localeDocument }],
-    },
-    eventHandlers: (event: string) => eventListeners.get(event) ?? [],
-    on(event: string, handler: (exec: GuardExec, next: () => Promise<unknown>) => unknown) {
-      const bucket = eventListeners.get(event) ?? [];
-      bucket.push(handler);
-      eventListeners.set(event, bucket);
-      return () => {
-        const at = bucket.indexOf(handler);
-        if (at !== -1) {
-          bucket.splice(at, 1);
-        }
-      };
-    },
-    tools: {
-      register(def) {
-        ctx.toolsRegistered.push(def);
-      },
-      guard(fn) {
-        ctx.guardFns.push(fn);
-      },
-    },
-    systemPrompt: {
-      section(sec) {
-        ctx.sections.push(sec);
-      },
-    },
-    timerCalls: [],
-    timer: {
-      timeout(fn: () => void, ms: number) {
-        ctx.timerCalls.push({ fn, ms });
-        return () => {
-          void 0;
-        };
-      },
-    },
-    get(name: string): unknown {
-      const webServer = {
-        register: (route: CapturedRoute) => {
-          ctx.routes.push(route);
-          return () => {
-            ctx.unregistered.push(route.path);
-          };
-        },
-        // 官方那一位是 getter（`get host(): string | undefined`），替身给同形的普通成员。
-        host: ctx.webServerHost,
-      };
-      if (name === "sessions") {
-        // 复刻「宿主没装会话存储」那一档：rootSessionKeyOf 随之退化成「有父用父、无父用自己」。
-        // 官方会话存储的最小替身：活会话表 `id -> header.parentSession`。默认空表
-        // （等价于「没有子代理」）；要测委派树时用 ctx.sessionLinks 填。
-        return ctx.noSessions
-          ? undefined
-          : {
-              list: () =>
-                Object.entries(ctx.sessionLinks).map(([id, parent]) => ({
-                  id,
-                  header: {
-                    parentSession: parent,
-                    ...(ctx.sessionOrigins[id] === undefined
-                      ? {}
-                      : { origin: ctx.sessionOrigins[id] }),
-                  },
-                })),
-            };
-      }
-      if (name === "jobs") {
-        // 官方注册表的实现本身（不是假件，理由见 makeJobRegistry）；noJobs 那一条
-        // 复刻"宿主没装 dsh-jobs-local"的档，此时重建读取接口必须回答不可用而不是抛穿。
-        // vanished = 第 N 次后台 spawn 之后服务被换掉那一档（判据按 startCalls 计数）。
-        const vanished =
-          shell.vanishJobsAfterExecute > 0 &&
-          shell.startCalls.length >= shell.vanishJobsAfterExecute;
-        return ctx.noJobs || vanished ? undefined : ctx.jobs;
-      }
-      if (name === "webServer") {
-        return ctx.noWebServer ? undefined : webServer;
-      }
-      return ctx.services[name];
-    },
-    reflect: {
-      provide(name: string, instance: unknown) {
-        // 复刻真 cordis：同作用域同名再 provide 同步抛（`Service` 构造即走这里）。
-        // 不去重而静默覆盖，会让「第二份装配被锁挡住」这条判据在单测里看不见。
-        if (ctx.services[name] !== undefined) {
-          throw new Error(`service "${name}" has been registered`);
-        }
-        ctx.services[name] = instance;
-        return () => {
-          ctx.services[name] = undefined;
-        };
-      },
-    },
-    effect(factory) {
-      const dispose = factory();
-      if (dispose !== undefined) {
-        ctx.effectDisposers.push(dispose);
-      }
-    },
-    // ctx.inject(deps, fn)：cordis 立即用带齐依赖的子上下文回调一次。本包用到的
-    // settings + effect 两项在真实宿主上同为 ctx 的成员，故直接把 ctx 交给回调。
-    inject: (_deps: readonly string[], attach: (child: unknown) => void) => {
-      attach(ctx);
-    },
-  };
-  return ctx;
-}
-
-/**
- * 复刻 cordis 交进 apply 的那份 Config：每个 volatile 字段一枚**稳定引用**，
- * 其 get() 现读 ctx.settingsValue —— 与真实 Volatile 的「引用不变、值可变」同构
- * （cosmokit createVolatile 也只有一个 get()）。volatile 与否**从导出 schema 现读**
- * （字段 meta.volatile）：volatile 字段交引用（值缺 = 条目未投影的退化档）；非 volatile
- * 部署值（超时三项 + stdout 上限）按装载期行为交普通值，缺键也填 schema 默认
- * （cordis 按 schema 校验时 `.default()` 无条件兜底，不存在「空引用」形态）。字段名取自
- * 导出的 Config，故 schema 加/删字段时这里自动跟上，不会测一份代码一份。
- */
-function liveConfigRefs(ctx: MockCtx): Record<string, unknown> {
-  return Object.fromEntries(
-    CONFIG_KEYS.map((key) => {
-      const field = configDict()[key];
-      if (field?.meta?.["volatile"] === true) {
-        return [key, { get: (): unknown => ctx.settingsValue[key] }];
-      }
-      // 普通值形态：settingsValue 缺键（如「设置全缺」用例）时按装载期语义填 schema 默认。
-      const plain = ctx.settingsValue[key] ?? field?.meta?.["default"];
-      return [key, plain];
-    }),
-  );
-}
-
-// ── 真实临时工作区（root 存在性预检）──────────────────────────────────────
-
-/** 把一个已经存在的目录挂给当前用例回收（`mkdirSync` 造出来的兄弟目录走这一道）。 */
-function trackDir(dir: string): string {
-  onTestFinished(() => {
-    rmSync(dir, { recursive: true, force: true });
-  });
-  return dir;
-}
-
-/**
- * 用例级临时目录：一造出来就挂给**正在跑的那条用例**回收。
- *
- * 为什么不是文件级登记表 + afterAll：vitest 的 afterAll 只在它所属 describe 跑完时触发
- * （实测：把钩子挂在文件里第一个 describe 上，后面套件登记的项一条都收不到）。此前那份写法
- * 就是这么一个早退的钩子——一次 `vitest run test/host.test.ts` 在 os.tmpdir() 留下 228 枚
- * `zvec-*` 目录。挂在用例上才与「谁造的谁收」对齐，也才容得下 `-t` 只跑某几条的形态。
- */
-function tempDir(prefix: string): string {
-  const dir = mkdtempSync(path.join(tmpdir(), prefix));
-  return trackDir(dir);
-}
-
-/**
- * 套件级工作区（整条 describe 共用一枚）。`onTestFinished` 在 beforeAll 里没有「当前用例」，
- * 实测抛 `Hook onTestFinished() can only be called inside a test`，所以这两枚改由所在
- * describe 的 afterAll 收尾：用了它就必须就地配一个 afterAll。
- */
-function wsForSuite(prefix = "zvec-root-"): string {
-  const dir = mkdtempSync(path.join(tmpdir(), prefix));
-  makeIndexed(dir);
-  return dir;
-}
-
 // 回统一处理那两条用例之间传话用的容器。用 const 数组而不是 let：require-hook 不允许测试文件里
 // 出现顶层可变声明，而这里要证的正是「上一条用例结束时被删掉」这条时序，与钩子无关。
 const recycleProbe: string[] = [];
@@ -1067,7 +122,11 @@ describe("临时目录回统一处理", () => {
   it("mkdtempSync 只出现在 tempDir 与 wsForSuite 这两个创建口", () => {
     // 判据是「创建口名单」而不是数量：用例可以随便加，这两处的形状是写死的；
     // 再多一处直接 mkdtempSync 就是再多一个可能没人负责回收的入口。
-    const source = codeBlankingStrings(readFileSync(new URL(import.meta.url), "utf8"));
+    // 两个创建口住在 test/host-harness.ts（夹具单列后本文件不再造临时目录），
+    // 判据仍读「真实源码里的创建口」，不是读一份手写的名单。
+    const source = codeBlankingStrings(
+      readFileSync(new URL("host-harness.ts", import.meta.url), "utf8"),
+    );
     const created = source
       .split("\n")
       .filter((line) => /\bmkdtempSync\(/u.test(line))
@@ -1096,132 +155,6 @@ describe("临时目录回统一处理", () => {
     );
   });
 });
-
-/** 索引通道的缺省命令行（0.3.0：主查询走显式 --hybrid= 路由）：既有断言反复引用，抽成常量。 */
-const INDEXED_SEARCH_COMMAND =
-  "zg --hybrid='hi' --limit 10 --preview short --refresh wait --device 'auto' --mode auto";
-
-/** 一个真实存在但**没有** zg 索引的目录（穷举检索路径的前提）。 */
-function bareWs(name = "bare"): string {
-  return tempDir(`zvec-${name}-`);
-}
-
-/**
- * 一个真实存在的目录（zg 要求 root 写到磁盘存在）。
- *
- * 默认**已建索引**：检索工具在无索引时会自动改走穷举词法通道（见 host.ts 的
- * pickChannel），所以绝大多数用例要的是「有索引」这一前提，否则构造出来的命令形态
- * 与被断言的东西对不上。确需「无索引」工作区时用 bareWs()。
- */
-function ws(name = "root"): string {
-  const created = bareWs(name);
-  makeIndexed(created);
-  return created;
-}
-
-/**
- * 走真实 apply。第二参是**行 config**（组合包层/用户层行的 `config:`）：0.1.7 由
- * cordis 在装载期把它合进 schema 默认（显式 undefined 的字段不覆盖，等价于旧的
- * compact()），再交 volatile 引用——这里复刻的就是那一步合并。
- */
-function applyTo(ctx: MockCtx, rowConfig?: Record<string, unknown>): void {
-  const host = plugin as unknown as { apply: (hostArg: unknown, cfg: unknown) => void };
-  if (rowConfig !== undefined) {
-    const kept = Object.fromEntries(
-      Object.entries(rowConfig).filter(([, value]) => value !== undefined),
-    );
-    Object.assign(ctx.settingsValue, kept);
-  }
-  host.apply(ctx, liveConfigRefs(ctx));
-}
-
-function toolOf(ctx: MockCtx, name: string): CapturedTool {
-  const tool = ctx.toolsRegistered.find((entry) => entry.name === name);
-  assert.ok(tool, `expected tool ${name}`);
-  return tool;
-}
-
-function guardOf(ctx: MockCtx): (exec: GuardExec) => string | undefined {
-  const [guard] = ctx.guardFns;
-  assert.ok(guard, "expected one guard");
-  return guard;
-}
-
-/**
- * 跑一次 pre-execute 瀑布：按注册顺序把每个监听器串起来，任一监听器不给 `next()`
- * 就以它的返回值统一处理。返回的 `allow` 表示整条瀑布放行。
- * 返回 `{ allow: false }` 那一支就是「被问/被拒/被取消」——本包只关心"没放行"。
- */
-async function preExecuteOf(
-  ctx: MockCtx,
-  exec: GuardExec,
-): Promise<{ allow: boolean; decision: unknown }> {
-  const handlers = ctx.eventHandlers("tools/pre-execute");
-  const run = async (index: number): Promise<unknown> => {
-    const handler = handlers[index];
-    if (handler === undefined) {
-      return { kind: "allow" };
-    }
-    return handler(exec, () => run(index + 1));
-  };
-  const decision = await run(0);
-  const kind = (decision as { kind?: unknown } | undefined)?.kind;
-  return { allow: kind === "allow", decision };
-}
-
-/** 一个待决 Promise 的结局文本：兑现时给空串，抛错时给错误消息（供并行断言统一处理）。 */
-async function reasonOf(pending: Promise<unknown>): Promise<string> {
-  try {
-    await pending;
-    return "";
-  } catch (error) {
-    return error instanceof Error ? error.message : String(error);
-  }
-}
-
-/**
- * 一条最小可路由的 pre-execute 入参：带 agent 才有会话工作区可读。
- * 官方 ToolExecution.arguments 是 unknown，这里按调用点真实形态给。
- */
-function askExec(
-  name: string,
-  root: unknown,
-  cwd: string | undefined,
-  rawArguments?: unknown,
-): GuardExec {
-  const { signal } = new AbortController();
-  const session = cwd === undefined ? undefined : { id: "s1", header: { cwd } };
-  return {
-    name,
-    arguments: rawArguments ?? (root === undefined ? {} : { root }),
-    signal,
-    ...(session === undefined ? {} : { agent: { session } }),
-  };
-}
-
-/** 批量跑若干条 pre-execute，只取「有没有放行」这一位（各条互不相关，可并行）。 */
-async function allowVerdicts(
-  ctx: MockCtx,
-  cases: { name: string; root: unknown; cwd: string | undefined }[],
-): Promise<boolean[]> {
-  return Promise.all(
-    cases.map(async (one): Promise<boolean> => {
-      const verdict = await preExecuteOf(ctx, askExec(one.name, one.root, one.cwd));
-      return verdict.allow;
-    }),
-  );
-}
-
-/** 官方 ToolExecution 最小替身：signal 契约必填。 */
-function execOf(cwd?: string, id: string | number = "sess-1"): MockExec {
-  const { signal } = new AbortController();
-  return cwd === undefined ? { signal } : { signal, agent: { session: { id, header: { cwd } } } };
-}
-
-/** 无参守卫执行（只用来登记会话工作区，不触发任何拦截分支）。 */
-function trackRoot(ctx: MockCtx, cwd: string, id = "sess-1"): void {
-  guardOf(ctx)({ name: "read", arguments: {}, agent: { session: { id, header: { cwd } } } });
-}
 
 /** 宿主服务 `zvecGrepRebuild` 的方法子集投影：测试直调服务，经真实类型判读。 */
 interface RebuildApi {
@@ -2105,6 +1038,7 @@ describe("host.apply 注册面", () => {
   });
 
   it("某个宿主服务不完整时 apply 直接抛错（fail-fast）", () => {
+    // type-escape: 取插件 apply 方法本身做 fail-fast 断言；替身只需该方法的签名
     const applyPlugin = (plugin as unknown as { apply: (arg: unknown) => void }).apply;
     for (const hostArg of incompleteHosts()) {
       assert.throws(() => {
@@ -2795,18 +1729,10 @@ describe("zg_index / zg_status 执行", () => {
     );
   });
 
-  describe("ignoreFiles 预检（存在 + 可读；drop 那一条分支跳过）", () => {
-    // 这一层用 mock 宿主钉**本包自己的判据**（起命令之前的那段）：CI 没有真 zg 时它照跑，
-    // 覆盖率不因真-zg 的集成/端到端两层按 zgAvailable 跳过而塌。上游「读不成的忽略文件会把
-    // 整棵工作区索引写坏」这一事实另由 test/e2e/zg-cli.test.ts（ENOENT / EACCES 两档）与
-    // test/integration/tools-real.test.ts 用真 zg 钉住。
-    // 「读不了」这一档要靠 mode 000 造，而 root（绕过 DAC）与 windows（chmod 只翻只读位、属主
-    // 仍可读）都造不出来 ⇒ 那两种环境跳过它。覆盖率不受影响：host.ts 那句合并判据的 catch 由
-    // 下面「不存在」这一档跨平台钉住，可读性只是把同一条 catch 再走一遍。
-    const canMakeUnreadable =
-      process.platform !== "win32" &&
-      !(typeof process.getuid === "function" && process.getuid() === 0);
-
+  // 可读性那一档（mode 000）靠 POSIX 权限位造，win32 与 root 下造不出来；它连同
+  // 那条用例一起住在 test/platform/posix/host-ignorefiles-unreadable.test.ts，由 vitest
+  // 配置按平台谓词整文件移出收集面。这里只留跨平台能跑的两档（相对/绝对写法、不存在）。
+  describe("ignoreFiles 预检（存在 + 可读）", () => {
     it("相对与绝对两种写法都放行，并原样递进 --ignore-file", async () => {
       const ctx = makeCtx();
       applyTo(ctx);
@@ -2837,30 +1763,6 @@ describe("zg_index / zg_status 执行", () => {
       );
       assert.equal(ctx.shell.resolveCalls.length, 0, "预检没过就不该构造/发出任何命令");
     });
-
-    it.skipIf(!canMakeUnreadable)(
-      "存在但读不了（mode 000）：走同一条 catch，也被拒在起命令之前",
-      async () => {
-        const ctx = makeCtx();
-        applyTo(ctx);
-        const locked = path.join(root, "locked.ignore");
-        writeFileSync(locked, "*.log\n");
-        chmodSync(locked, 0o000);
-        try {
-          await assert.rejects(
-            () =>
-              toolOf(ctx, "zg_index").execute(
-                { root, confirm: true, ignoreFiles: ["locked.ignore"] },
-                execOf(root),
-              ),
-            /存在且当前进程可读/u,
-          );
-          assert.equal(ctx.shell.resolveCalls.length, 0);
-        } finally {
-          chmodSync(locked, 0o644);
-        }
-      },
-    );
 
     it("drop 携带索引侧参数（含 ignoreFiles）被点名拒绝，预检的误导文案不出现", async () => {
       // drop 那一条分支的命令只有 `--drop --yes`，索引用不上的参数静默收下只会让人以为生效了；
@@ -3673,7 +2575,7 @@ describe("rebuild 后台进程状态", () => {
 describe("rebuild-status 读取接口", () => {
   it("没被观测过的 root → 403 白名单拒绝，且不起进程", async () => {
     // 文件系统上存在不等于被本 daemon 观测过：不先经过一次工具调用登记，就不给重建。
-    // 这条不依赖真 zg，故放在单测这一层——e2e/集成层按 zgAvailable 跳过时它仍要盖住这道拒绝。
+    // 这条不依赖真 zg，故放在单测这一层——e2e/集成层被配置层整片移出收集面时，它仍要盖住这道拒绝。
     const ctx = makeCtx();
     applyTo(ctx);
     const root = ws("untracked");
@@ -3955,6 +2857,7 @@ describe("rebuild-status 读取接口", () => {
     const [mine] = real.list();
     assert.ok(mine, "起了就该在名册里");
     const foreign = { ...real.get(mine.id), label: "zg --index /another/tree" };
+    // type-escape: jobs 替身只实现被调用的三个方法，按宿主 LocalJobRegistry 面断言
     ctx.jobs = {
       get: () => foreign,
       list: () => [foreign],
@@ -4624,6 +3527,7 @@ function renderOf(
   name: string,
 ): (_args: unknown, value: unknown) => { type: string; text: string }[] {
   const tool = toolOf(ctx, name);
+  // type-escape: tool 替身补 output.render 面，按宿主工具视图类型断言
   const withOutput = tool as unknown as {
     output: { render: (_args: unknown, value: unknown) => { type: string; text: string }[] };
   };
@@ -4768,29 +3672,6 @@ describe("search-first 门禁", () => {
     const guard = setup();
     assert.equal(
       guard({ name: "bash", arguments: { command: { nested: true } }, agent: agent() }),
-      undefined,
-    );
-  });
-
-  // 夹具的工作区 root 是 POSIX 字形（setup 的 /ws），path 外指也用 /tmp 字形；win32 方言
-  // 由 test/win32-paths.test.ts 钉，这里不重复。
-  it.skipIf(process.platform === "win32")("原生 grep 工具同样拦截；path 指向工作区外放行", () => {
-    const guard = setup();
-    assert.notEqual(
-      guard({ name: "grep", arguments: { pattern: "foo" }, agent: agent() }),
-      undefined,
-    );
-    assert.equal(
-      guard({
-        name: "grep",
-        arguments: { pattern: "foo", path: "/tmp/elsewhere" },
-        agent: agent(),
-      }),
-      undefined,
-    );
-    // path 非字符串按「缺省=搜整个工作区」处理 → 仍拦
-    assert.notEqual(
-      guard({ name: "grep", arguments: { pattern: "foo", path: 42 }, agent: agent() }),
       undefined,
     );
   });
@@ -5078,6 +3959,7 @@ describe("0.1.7 隐式注册验收", () => {
   it("volatileForm(Config) 的字段集恰为 zvec-grep 条目的七项可编辑字段", () => {
     // 命名空间 = 本包 cordis.patch.yml 的裸条目 id（0.1.7 隐式注册取的就是它）。
     assert.equal(patchEntryId(), "zvec-grep");
+    // type-escape: 读 Config 的 volatile 字段做设置卡投影断言；schemastery 类型面不暴露它
     const form = volatileFormOf(plugin.Config as unknown as SchemaNode);
     assert.ok(form !== null, "没有任何 volatile 字段 → 宿主 describe() 整条跳过本条目");
     assert.deepEqual(form.toSorted(), EDITABLE, "投影字段集与设置卡预期可编辑项不一致");
@@ -5649,33 +4531,6 @@ describe("索引探测的清单校验", () => {
     });
     assert.equal(reason, undefined, "覆盖不到本目录就不算有索引");
   });
-
-  // /private 前缀是 macOS realpath 的产物：这个「两种拼写指同一目录」的场景只在 darwin
-  // 成立，Linux 上 /private/X 是无关目录，判「无索引」才是对的；平台语义由 platform 层
-  // 的注入用例钉住（test/platform/platform.test.ts）。
-  it.runIf(process.platform === "darwin")(
-    "清单写的是解析过的 /private 前缀、调用方给的是未解析形式",
-    () => {
-      const dir = bareWs("private");
-      mkdirSync(path.join(dir, ZG_INDEX_DIR), { recursive: true });
-      // 0.3.0 实测清单里的 recordedPath 是**解析过**的那一支（/private/tmp/…），而会话 cwd
-      // 通常是未解析形式。两边都再剥一次 /private 前缀再比，故两种写法都能对上。
-      writeFileSync(
-        path.join(dir, ZG_INDEX_DIR, ZG_MANIFEST_FILE),
-        JSON.stringify({
-          indexVersion: 2,
-          sourceRoot: { recordedPath: `/private${dir}`, recordedUsername: "tester" },
-        }),
-      );
-      const ctx = makeApplied();
-      const reason = guardOf(ctx)({
-        name: "grep",
-        arguments: { path: dir },
-        agent: { session: { id: "probe", header: { cwd: dir } } },
-      });
-      assert.notEqual(reason, undefined, "两种写法指同一处，不该判成无索引");
-    },
-  );
 
   it("清单在但缺 indexVersion → 判为无索引", () => {
     const dir = withManifest(
@@ -6613,6 +5468,7 @@ function stubDaemonFetch(script: { text: string; isError: boolean }[]): {
   calls: { authorization: string | undefined; body: string }[];
 } {
   const calls: { authorization: string | undefined; body: string }[] = [];
+  // type-escape: undici fetch 的测试桩：形参按 unknown 收窄，返回 Response 后断言成 typeof fetch
   const impl = (async (_url: unknown, init: unknown) => {
     const headers = (init as { headers?: Record<string, string> }).headers ?? {};
     const body: string = (init as { body?: string }).body ?? "";
@@ -7422,6 +6278,7 @@ describe("传输判定与 MCP lane", () => {
 
   it("mcp 失败文本回显 Bearer 时同样脱敏：token 不进工具回执", async () => {
     // 恶意/多话的 daemon 把 Authorization 头写进错误文本：插件回给模型的那段也必须脱敏。
+    // type-escape: undici fetch 的测试桩：形参按 unknown 收窄，返回 Response 后断言成 typeof fetch
     const impl = (async (_url: unknown, init: unknown) => {
       const headers = (init as { headers?: Record<string, string> }).headers ?? {};
       const body = JSON.parse((init as { body?: string }).body ?? "{}") as {

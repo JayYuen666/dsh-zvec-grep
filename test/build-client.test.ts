@@ -19,7 +19,9 @@ import type { ConfigForm, ConfigFormSnapshot } from "@deepseek-ai/dsh-client-ui-
 
 // 模块表 id 必须等于包名（dsh 的 client-modules 只扫裸包名条目并按包名建键）：
 // 断言两侧同源，验的是「构建器取了 package.json 的 name」，改名不再需要改测试。
+// oxfmt-ignore
 const PKG_NAME = (
+  // type-escape: JSON.parse 返回 any：先窄化 unknown 再断言 package.json 的已知形状
   JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as unknown as {
     name: string;
   }

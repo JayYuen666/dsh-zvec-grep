@@ -32,6 +32,11 @@ permissions:
 # pnpm/action-setup 自己读，再写 env 就成了两份唯一来源。
 env:
   PNPM_VERSION: 12.25.1
+  # 真 zg CLI 的版本：三格都装，好让「真宿主 / 真 CLI」那两层在 CI 里真跑而不是被配置层
+  # 整片排除。钉到具体版本的理由与 pnpm 同一条：`@latest` 会让每周那一跑在没人动仓库的情况下
+  # 换掉被对照的上游事实，红了也说不清是本仓坏了还是上游变了。取值在 lib/zg-version.ts 的
+  # 下限之上、是当前实测可用的一枚（0.3.1：Rust 重写后的 CLI 形态，`zg --version` 输出三段号）。
+  ZG_VERSION: 0.3.1
 jobs:
   gate:
     name: gate (${{ matrix.os }}, node ${{ matrix.node }})
@@ -74,26 +79,55 @@ jobs:
       # lockfile 后继续跑——那样绿的是「CI 现场解出来的那棵树」，不是仓库里这一份。
       - shell: bash
         run: pnpm install --frozen-lockfile
-      # 两格命令不同：四项 100% 覆盖率门只由 ubuntu 一格判定（覆盖率报告也只收它），其余格
-      # 跑同一套 typecheck/lint/两个 bundle/全量用例/格式，不判覆盖率。windows 格的全量用例
-      # 照跑：root 判据的 win32 档收盘符与 UNC（lib/cli.ts 的 assertAbsoluteRoot），真盘用例
-      # 不按平台跳过；win32 能否也到四项 100% 未单独验证过，两格拆分沿用，不在本文件里顺手改。
-      - name: gate（ubuntu：全部门禁，覆盖率归这一格）
-        if: matrix.os == 'ubuntu-latest'
+      # 真 zg CLI：本仓有两层（test/integration/** 与 test/e2e/zg-cli*.test.ts）要**真 spawn** zg，
+      # 判据是 test/zg-available.ts 里的一次真跑（`zg --version`，且版本不低于下限）。干净 runner
+      # 不装它时那两层被 vitest.config.ts 整片移出收集面——那是「没跑」，不是「跑过了」。装上它，
+      # CI 拿到的才是真跑的证据；开发者本机没装只少这两层，单元层照跑。
+      #
+      # 装完立刻 `command -v` + `--version`：装没装上、装上的是不是那一版，都在这一步落成一行
+      # 正向证据。`npm install -g` 在 win32 上落的是 `zg.cmd` 垫片，test/zg-available.ts 的候选名
+      # 已列出三种后缀。上游按平台包分发二进制并由 postinstall 物化，`--omit=optional` 会把它
+      # 弄成一个指向不存在二进制的垫片——本步不加任何 omit 旗标。
+      - name: 装真 zg CLI（真宿主 / 真 CLI 两层的前提）
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install -g "@zvec/zvec-grep@${ZG_VERSION}"
+          command -v zg
+          zg --version
+      # 测试用的 local/potion-code-16m-v2 不在干净 runner 上：缺它时 zg 会边建索引边下载
+      # 31 MiB，60s 的用例预算内落不定（实测红成「作业没落定」而不是「缺权重」）。这里先
+      # 在临时工作区建一次索引，把权重落进 ~/.zvec-grep；后面的 integration 用例按配置层
+      # 的 embeddingCached() 判定为可跑，不再把环境缺件读成代码缺陷。
+      - name: 预热测试 embedding（真索引两层的前提）
+        shell: bash
+        run: |
+          set -euo pipefail
+          ws="$RUNNER_TEMP/zg-model-preload"
+          mkdir -p "$ws"
+          printf 'preload\n' > "$ws/preload.txt"
+          zg --index "$ws" --embedding local/potion-code-16m-v2 --rebuild
+      # 三格跑同一条链（含带 --coverage 的 test）。此前是「ubuntu 判覆盖率、其余格跑
+      # check:platform」，那条拆分把一道判据变成两种门禁：非 ubuntu 格从未产出过覆盖率读数，
+      # 而覆盖率读数恰恰依赖平台——本仓的 test/platform/{darwin,posix}/** 按平台谓词进出
+      # 收集面，被排除的那一批在别的平台上本来就是不同的读数。
+      # 现在每格都跑 pnpm run check:ci：自己平台自己那份读数，三格都上传为产物。
+      #
+      # 本机实测量过这条口径：把各平台专属目录从收集面移掉后，九个仓仍四项 100%，
+      # 唯一例外是 dsh-scrapling 的 host.ts:1152——那一行由 test/platform/win32 那份用例覆盖，
+      # 在 win32 格上本来就跑得到，因此不是缺口。
+      # CI 走 `check:ci` 而不是 `check`：后者末尾的 `check:post` 里有一道 assembly-smoke，
+      # 判据是「装配文件哈希 == 一次真实启动的记录」。真实启动要装 721M 的宿主（本机实测
+      # `npm install --ignore-scripts` 69s），十仓 × 三平台装不起，所以装配取证不进 CI，
+      # 由人工 `node scripts/gates.mjs record --live` 在本机现取现写。CI 因此只跑到 test 为止；
+      # 少跑的只有 assembly-smoke；coverage 门由下一步单独跑 `--only coverage`，不再留给本地 `check`。
+      - name: gate（三平台同一套门禁，覆盖率读数见上传产物）
         shell: bash
         env:
           NO_COLOR: "1"
         run: |
           set -o pipefail
-          pnpm run check 2>&1 | tee "$RUNNER_TEMP/gate.log"
-      - name: gate（其余平台：不判覆盖率）
-        if: matrix.os != 'ubuntu-latest'
-        shell: bash
-        env:
-          NO_COLOR: "1"
-        run: |
-          set -o pipefail
-          pnpm run check:platform 2>&1 | tee "$RUNNER_TEMP/gate.log"
+          pnpm run check:ci 2>&1 | tee "$RUNNER_TEMP/gate.log"
       # 假绿的形态是「格子 success 但什么都没跑」（pwsh + pnpm 的历史实测）。判据落在门禁
       # 本该产出的行上：没有 vitest 的测试汇总行就是没真跑，这里把红补上。不带 if：
       # 门禁真红时本步不执行，不盖住真正的失败原因。
@@ -106,16 +140,25 @@ jobs:
           fi
       # 覆盖率只在一次运行的日志里滚一遍就没了，翻起来费劲。落成产物之后，
       # 「这次为什么掉了」可以直接把报告下下来看，而不必重跑一次。
-      # 只收 ubuntu 的 node 24.22.3 那一格：其余格各传一份只会得到同样的报告。
+      # 三格都产 coverage/（三格跑同一条链），所以三格都传、按平台分名：
+      # 同名会互相覆盖，而覆盖率本来就依赖平台，恰好是最不该被合成一份的那种报告。
+      # 覆盖率门（coverage）在 check:post 里与 assembly-smoke 同段；真实启动宿主不进 CI，
+      # 但覆盖率判据本身不依赖宿主。这里单独跑 `--only coverage`，三平台各用自己的报告，
+      # 不再让覆盖率只由本地 check 覆盖。
+      - name: 覆盖率门（三平台）
+        if: always() && matrix.node == '24.22.3'
+        shell: bash
+        run: node scripts/gates.mjs run --only coverage
+
       - name: 上传覆盖率报告
-        if: always() && matrix.os == 'ubuntu-latest' && matrix.node == '24.22.3'
+        if: always() && matrix.node == '24.22.3'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: coverage
+          name: coverage-${{ matrix.os }}
           path: coverage/
           retention-days: 7
           # 这里取 warn 而不是 error：这一步在 `if: always()` 下跑，而 coverage/
-          # 由 `pnpm run check` 里的 vitest 产出——typecheck / lint / build 任一先红时
+          # 由 `pnpm run check:ci` 里的 vitest 产出——typecheck / lint / build 任一先红时
           # 目录根本不存在。此时判红会盖住真正的失败原因，还把后面的步骤一起中断。
           # 缺产物本身就是「门禁没跑完」的信号，不需要这一步再报一次。
           if-no-files-found: warn
@@ -147,7 +190,7 @@ jobs:
             echo "### ${{ matrix.os }} / node ${{ matrix.node }}"
             echo ""
             echo "- 门禁：${{ job.status }}"
-            echo "- 门禁命令：${{ matrix.os == 'ubuntu-latest' && 'pnpm run check' || 'pnpm run check:platform（不判覆盖率）' }}"
+            echo "- 门禁命令：pnpm run check:ci（三平台同一条链；coverage 与 assembly-smoke 在本地 check 的 post 段）"
           } >> "$GITHUB_STEP_SUMMARY"
   # 这道门验的是「装出去之后」：本包真正的故障形状是构建、类型检查与全部用例全绿，
   # 而装载时 ERR_MODULE_NOT_FOUND（shared 产物值导入的宿主包缺席就是这么一个坑）。

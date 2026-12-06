@@ -10,6 +10,7 @@ const { zh } = MESSAGES;
 
 /** 运行态数据可能绕过类型交回空白串；这里只造投影层要处理的形状。 */
 function infoOf(raw: { mode: string; enforcement?: string }): ShellSandboxInfo {
+  // type-escape: 运行时信息按 ShellSandboxInfo 断言；上游类型未导出构造面
   return raw as unknown as ShellSandboxInfo;
 }
 

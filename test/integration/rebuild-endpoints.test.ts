@@ -14,6 +14,10 @@
 //
 // 生命周期用例（卸载收进程、超时杀进程）用 installFakeZg 的假 zg：真 zg 的时长受模型加载
 // 影响，钉不住「进程真的死了」这种断言；假 zg 仍是真进程、真 spawn、可真杀。
+//
+// 前置（本机有没有装真 zg）**不在用例体内自报**：整份文件按配置层的 zg 探针收/不收，见
+// vitest.config.ts 的 excludedTestFiles（配置求值期会打一行说明）。假 zg 那组也照样要真 zg：
+// 引导读取接口交回的候选工作区与就绪位是本包对真 daemon 读出来的那几条。
 
 import { describe, it, expect, beforeEach, afterAll, afterEach } from "vitest";
 import assert from "node:assert/strict";
@@ -22,10 +26,10 @@ import path from "node:path";
 import {
   startHost,
   installFakeZg,
-  zgAvailable,
   sleep,
   drainCleanups,
   makeTempDir,
+  TEST_EMBEDDING,
 } from "./host-stack.ts";
 import type { Cleanups, Host } from "./host-stack.ts";
 import type {
@@ -38,6 +42,18 @@ import type {
   RebuildStatusRequest,
   RebuildStatusResult,
 } from "../../lib/rebuild-shape.ts";
+
+/**
+ * 本文件的宿主一律把默认 embedding 钉到测试权重。
+ *
+ * 重建接口会真跑 `zg --index`：不钉就会落到设置卡默认的 `local/qwen3-embedding-0.6b`
+ * （GGUF，百 MB 起），干净 runner 上边下载边建索引，60s 的落定预算不够，红出来的是
+ * 「作业没落定」。potion 是同一套逻辑的轻量权重，CI 会在跑测试前预热它。
+ */
+type StartHostOptions = NonNullable<Parameters<typeof startHost>[0]>;
+
+const startRebuildHost = (options: StartHostOptions = {}): ReturnType<typeof startHost> =>
+  startHost({ ...options, config: { defaultEmbedding: TEST_EMBEDDING, ...options.config } });
 
 /** `process.kill(pid, 0)` 的存活判据。 */
 function isAlive(pid: number): boolean {
@@ -190,7 +206,7 @@ async function waitSettled(
 /** 后台重建命令的前缀（作业 label 与命令断言共用同一份字面量）。 */
 const REBUILD_COMMAND_PREFIX = "zg --index";
 
-describe.skipIf(!zgAvailable())("真实宿主：重建读取接口的跨件契约", () => {
+describe("真实宿主：重建读取接口的跨件契约", () => {
   const cleanups: Cleanups = [];
 
   afterAll(() => {
@@ -198,7 +214,7 @@ describe.skipIf(!zgAvailable())("真实宿主：重建读取接口的跨件契�
   });
 
   it("引导读取接口交回候选工作区与就绪位，roots 就是这台 daemon 观测到的那些", async () => {
-    const host = await startHost();
+    const host = await startRebuildHost();
     const ws = observedWorkspace(cleanups);
     try {
       await observe(ws, host);
@@ -219,7 +235,7 @@ describe.skipIf(!zgAvailable())("真实宿主：重建读取接口的跨件契�
   it("启动读取接口：白名单与绝对路径判据都过 ⇒ 真起一条后台作业进官方注册表", async () => {
     // sandboxPolicy: true 让「设置卡路径不带策略」成为**刻意**行为的负断言：服务在场
     // （会话路径会带），这条 spawn 仍不带（用户侧决策：卡路径由 additionalWritableRoots 缓解）。
-    const host = await startHost({ sandboxPolicy: true });
+    const host = await startRebuildHost({ sandboxPolicy: true });
     const ws = observedWorkspace(cleanups);
     try {
       await observe(ws, host);
@@ -245,6 +261,10 @@ describe.skipIf(!zgAvailable())("真实宿主：重建读取接口的跨件契�
       assert.strictEqual(spawn.request.sandboxPolicy, undefined, "设置卡重建路径不带会话策略");
 
       expect(spawn.spec.workdir).toBe(ws);
+      // 台架钉的是轻量权重：这两条断言让「换回默认 qwen」在未来也能当场读出来。
+      // 不钉整段是因为 shell quote 随平台可能给值加引号，判据只认旗标与取值本身。
+      expect(spawn.request.command).toContain("--embedding");
+      expect(spawn.request.command).toContain(TEST_EMBEDDING);
 
       const settled = await waitSettled(host, jobId, Date.now() + 60_000);
 
@@ -265,7 +285,7 @@ describe.skipIf(!zgAvailable())("真实宿主：重建读取接口的跨件契�
     // 回归用例：真实 cordis 的 `ctx.get("jobs")` 每读一次都是新代理，拿「注册表实例引用」做
     // 身份比较会恒为假 ⇒ 每条活着的重建都回 404。身份判据改用 JobView 上的值三段
     // （kind/label/startedAt）之后，同一条作业的连续轮询才读得到读数。
-    const host = await startHost();
+    const host = await startRebuildHost();
     const ws = observedWorkspace(cleanups);
     try {
       await observe(ws, host);
@@ -288,7 +308,7 @@ describe.skipIf(!zgAvailable())("真实宿主：重建读取接口的跨件契�
   }, 120_000);
 
   it("白名单仍拦未观测的 root 与相对路径，且不起进程", async () => {
-    const host = await startHost();
+    const host = await startRebuildHost();
     const ws = observedWorkspace(cleanups);
     const stranger = observedWorkspace(cleanups);
     try {
@@ -318,7 +338,7 @@ describe.skipIf(!zgAvailable())("真实宿主：重建读取接口的跨件契�
   it("同根第二条启动请求复用在跑的那条（不并发起第二条 zg）", async () => {
     const pidFile = path.join(makeTempDir(cleanups, "zg-rb-pid-"), "zg.pid");
     const restore = installFakeZg({ ms: 800, pidFile });
-    const host = await startHost();
+    const host = await startRebuildHost();
     const ws = observedWorkspace(cleanups);
     try {
       await observe(ws, host);
@@ -339,7 +359,7 @@ describe.skipIf(!zgAvailable())("真实宿主：重建读取接口的跨件契�
   }, 120_000);
 
   it("历史窗口外的 jobId 答 404 且不代读别人的作业", async () => {
-    const host = await startHost();
+    const host = await startRebuildHost();
     const ws = observedWorkspace(cleanups);
     try {
       await observe(ws, host);
@@ -353,7 +373,7 @@ describe.skipIf(!zgAvailable())("真实宿主：重建读取接口的跨件契�
   }, 60_000);
 });
 
-describe.skipIf(!zgAvailable())("真实宿主：后台重建的生命周期", () => {
+describe("真实宿主：后台重建的生命周期", () => {
   const cleanups: Cleanups = [];
 
   afterAll(() => {
@@ -396,7 +416,7 @@ describe.skipIf(!zgAvailable())("真实宿主：后台重建的生命周期", ()
   it("插件被卸载：进程被杀、作业离开 running，且本包全程不注册路由", async () => {
     restoreFake?.();
     restoreFake = installFakeZg({ ms: 5000, pidFile });
-    const host = await startHost({ indexTimeoutMs: 60_000 });
+    const host = await startRebuildHost({ indexTimeoutMs: 60_000 });
     // 这个用例故意造「卸载时还有活作业」：任何一条断言失败都必须把宿主收掉，否则那条
     // 假 zg（ms:5000）与已绑定的端口会留给后面的用例，失败点从断言漂到污染。
     try {
@@ -435,7 +455,7 @@ describe.skipIf(!zgAvailable())("真实宿主：后台重建的生命周期", ()
   }, 120_000);
 
   it("超过 indexTimeoutMs：kill 定时器收进程，轮询读取接口说明为什么没跑完", async () => {
-    const host = await startHost({ indexTimeoutMs: 700 });
+    const host = await startRebuildHost({ indexTimeoutMs: 700 });
     const ws = observedWorkspace(cleanups);
     try {
       await observe(ws, host);
@@ -454,7 +474,7 @@ describe.skipIf(!zgAvailable())("真实宿主：后台重建的生命周期", ()
   }, 120_000);
 
   it("模型侧后台索引与设置卡那条路同形：作业号可轮询、落定后交回退出码", async () => {
-    const host = await startHost();
+    const host = await startRebuildHost();
     const ws = observedWorkspace(cleanups);
     try {
       await observe(ws, host);
@@ -484,7 +504,10 @@ describe.skipIf(!zgAvailable())("真实宿主：后台重建的生命周期", ()
   }, 120_000);
 
   it("重建期间同根的检索不失败（等它落定后重试，而不是把失败直接丢给模型）", async () => {
-    const host = await startHost({ indexTimeoutMs: 60_000, config: { rebuildWaitMs: 30_000 } });
+    const host = await startRebuildHost({
+      indexTimeoutMs: 60_000,
+      config: { rebuildWaitMs: 30_000 },
+    });
     const ws = observedWorkspace(cleanups);
     try {
       await observe(ws, host);

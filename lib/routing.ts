@@ -170,13 +170,12 @@ function rootProblem(
   messages: ZvecGrepMessages,
   platform: PathPlatform,
 ): string | undefined {
-  let problem: string | undefined;
   try {
     assertAbsoluteRoot(root, messages, platform);
   } catch (error) {
-    problem = fill(messages.guardRootRejected, { name, reason: errorText(error) });
+    return fill(messages.guardRootRejected, { name, reason: errorText(error) });
   }
-  return problem;
+  return undefined as string | undefined;
 }
 
 /** 单个 zg_* 调用的拒绝原因（confirm / root 两道，见 zgGuard 的注释）。 */
@@ -374,6 +373,7 @@ export function rootSessionKeyOf(
     try {
       parentView = lookup(cursor);
     } catch {
+      // gates-allow: 读不出父就停在已知的最后一跳；return 会跳过下面的委派树判定
       parentView = undefined;
     }
     if (parentView === undefined || parentView.origin !== "subagent") {

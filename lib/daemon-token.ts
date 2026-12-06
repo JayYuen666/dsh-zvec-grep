@@ -39,7 +39,7 @@ export async function readPersistedToken(file: string): Promise<string | undefin
     const trimmed = raw.trim();
     token = TOKEN_SHAPE.test(trimmed) ? trimmed : undefined;
   } catch {
-    // 读不到按「没有」处理：调用方会生成新 token 并覆盖。
+    // gates-allow: 读不到按「没有」处理：调用方会生成新 token 并覆盖。
   }
   return token;
 }
@@ -149,6 +149,6 @@ export async function clearPersistedToken(file: string): Promise<void> {
   try {
     await rm(file, { force: true });
   } catch {
-    // 清理失败不改变调用方结论：文件残留最多让下一次复用同一枚 token。
+    // gates-allow: 清理失败不改变调用方结论：文件残留最多让下一次复用同一枚 token。
   }
 }
