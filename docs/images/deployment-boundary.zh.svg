@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" id="dsh-zg-boundary" width="1180" height="800" viewBox="0 0 1180 800" preserveAspectRatio="xMidYMid meet" role="img" aria-labelledby="dsh-zgb-title" aria-describedby="dsh-zgb-desc" xml:lang="zh-CN" direction="ltr" font-family="Inter,system-ui,'Segoe UI','PingFang SC','Microsoft YaHei','Noto Sans CJK SC','Noto Sans SC',sans-serif" font-size="13" fill="#d6deec">
   <title id="dsh-zgb-title">DSH 插件 · 部署边界：十一项在卡外，三道外部前提</title>
-  <desc id="dsh-zgb-desc">zvec-grep 的十一项部署值分为时间与缓冲、进程与端点、远程与审批三组，只能写在 cordis.patch.yml 的 config: 里，重启生效。zg CLI 至少为 0.3.0；后台刷新和常驻模型池要求 daemon 运行；插件自启 daemon 时，以 0600 权限保存随机 token。</desc>
+  <desc id="dsh-zgb-desc">zvec-grep 的十一项部署值分为时间与缓冲、进程与端点、远程与审批三组，只能写在 cordis.patch.yml 的 config: 里，重启生效。zg CLI 至少为 0.3.1；后台刷新和常驻模型池要求 daemon 运行；插件自启 daemon 时，以 0600 权限保存随机 token。</desc>
   <defs>
     <linearGradient id="dsh-zgb-bg" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#0a1414"/><stop offset="100%" stop-color="#080f10"/></linearGradient>
     <linearGradient id="dsh-zgb-accent" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#2dd4bf"/><stop offset="100%" stop-color="#60a5fa"/></linearGradient>
@@ -54,7 +54,7 @@
   <g transform="translate(48 584)">
     <g aria-hidden="true" fill="#fff" fill-opacity="0.05" stroke="#fff" stroke-opacity="0.10"><rect width="1084" height="112" rx="8"/><path d="M18 38.5H1066 M361.5 50V98 M722.5 50V98" fill="none"/></g>
     <text x="18" y="28" font-size="16" font-weight="700" fill="#f2f5fb">外部前提</text><g aria-hidden="true" fill="#2dd4bf"><circle cx="21" cy="56" r="3"/><circle cx="382" cy="56" r="3"/><circle cx="743" cy="56" r="3"/></g>
-    <text x="33" y="61"><tspan font-family="Consolas,Menlo,monospace">zg</tspan> ≥ 0.3.0；低于地板在构造命令前拒绝</text><text x="33" y="79" fill="#94a0b6">装法：<tspan font-family="Consolas,Menlo,monospace">npm i -g @zvec/zvec-grep</tspan></text>
+    <text x="33" y="61"><tspan font-family="Consolas,Menlo,monospace">zg</tspan> ≥ 0.3.1；低于地板在构造命令前拒绝</text><text x="33" y="79" fill="#94a0b6">装法：<tspan font-family="Consolas,Menlo,monospace">npm i -g @zvec/zvec-grep</tspan></text>
     <text x="394" y="61">后台刷新 / 常驻模型池要 daemon 在跑</text><g fill="#94a0b6"><text x="394" y="79">用户自己起的 daemon 只探测，</text><text x="394" y="97">插件不会停掉它。</text></g>
     <text x="755" y="61">自启 daemon 随机 token，0600 存</text><text x="755" y="79" font-family="Consolas,Menlo,monospace" fill="#94a0b6">dsh-zvec-grep.token</text>
   </g>

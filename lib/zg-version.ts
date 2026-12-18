@@ -17,9 +17,11 @@
 //
 // 版本下限的实数依据与取舍：0.3.0 是上游 Rust 重写后**破坏性**变更 CLI 形态的第一版
 // （`zg index/status/query/server` 子命令全部改成 `--index/--status/裸词/--server`，
-// 实测旧形态要么 unknown option 退出、要么把 "index" 当成搜索文本），而本包下发的每一条
-// 命令都按 0.3.0 的形态书写——装了 0.2.x 的 Node 版 zg 时，本包的命令会撞上 exactly 那类
-// 「看起来正常实则查错」的失败，所以下限必须钉在 0.3.0。「本包下发的旗标被真 zg 接受」
+// 实测旧形态要么 unknown option 退出、要么把 "index" 当成搜索文本）；0.3.1 新增本包
+// 下发的 `--graph[=true|false]` 与 `--callers/--callees` 关系查询，并把保存型扫描规则
+// 旗标（--hidden/--no-ignore/--nested-git/--follow）改成接受 `=true|false` 显式清除。
+// 本包下发的每一条命令都按 0.3.1 的形态书写——装了 0.3.0 时，新生成的旗标与关系命令
+// 会退化成 clap unknown-argument 错误，因此下限钉在 0.3.1。「本包下发的旗标被真 zg 接受」
 // 由 test/e2e/zg-cli.test.ts 的真二进制用例兜住。
 
 import { versionAtLeast as sharedVersionAtLeast } from "@jayyuen66/dsh-plugin-shared/tool";
@@ -28,7 +30,7 @@ import { versionAtLeast as sharedVersionAtLeast } from "@jayyuen66/dsh-plugin-sh
  * 版本下限本体：比较用的对象是唯一事实来源，回显用的字符串由它派生——两处在编译期
  * 就不可能漂移，改下限只改这一个字面量。
  */
-const MINIMUM: ZgVersion = { major: 0, minor: 3, patch: 0 };
+const MINIMUM: ZgVersion = { major: 0, minor: 3, patch: 1 };
 
 /** 版本号的字面形态（回显用：版本过低的提示要让用户看得见自己装的是哪个版本）。 */
 export function formatZgVersion(version: ZgVersion): string {
@@ -95,4 +97,22 @@ export function tooOldZgVersion(stdout: string): ZgVersion | undefined {
   const parsed = parseZgVersion(stdout);
   const verdict = parsed === undefined || versionAtLeast(parsed, MINIMUM) ? undefined : parsed;
   return verdict;
+}
+
+/** 解析出的版本是否低于本包下限（探测不到时由调用方按「未知」处理，不进这里）。 */
+export function isBelowMinimumZgVersion(version: ZgVersion): boolean {
+  return !versionAtLeast(version, MINIMUM);
+}
+
+/**
+ * 上游未发布 HEAD 把 `CURRENT_INDEX_VERSION` 从 2 抬到 3（manifest 多出 PDF provenance
+ * 等字段），新 zg 遇到旧 v2 索引直接要求重建、不再可查。上游当时版本号仍是 0.3.1；
+ * 这里按「下一个发布版本 ≥ 0.3.2」给阈值，版本未知时仍按下限 2（fail-open），
+ * v3 清单在两种下限下都能通过（3 ≥ 2 且 3 ≥ 3）。
+ */
+const INDEX_VERSION_3_SINCE: ZgVersion = { major: 0, minor: 3, patch: 2 };
+
+/** 当前 zg 版本下可查索引的最低 indexVersion：0.3.2+ 要求 3，更老或未知按 2。 */
+export function minimumIndexVersion(version?: ZgVersion): number {
+  return version !== undefined && versionAtLeast(version, INDEX_VERSION_3_SINCE) ? 3 : 2;
 }

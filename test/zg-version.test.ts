@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import {
   MINIMUM_ZG_VERSION,
   formatZgVersion,
+  isBelowMinimumZgVersion,
+  minimumIndexVersion,
   parseZgVersion,
   tooOldZgVersion,
   versionAtLeast,
@@ -21,8 +23,8 @@ const ver = (text: string): ZgVersion => {
 /** 阈值上下反复用到的几个版本字面量，集中成常量免得散落各处改一半。 */
 const BELOW = "0.2.2";
 const OLD = "0.1.9";
-const AT = "0.3.0";
-const ABOVE = "0.3.1";
+const AT = "0.3.1";
+const ABOVE = "0.3.2";
 /** 字符串比会判错的那一对（`0.10.0 < 0.9.0`）：阈值判定必须逐段比数值。 */
 const TEN = "0.10.0";
 const NINE = "0.9.0";
@@ -93,6 +95,11 @@ describe("versionAtLeast", () => {
     assert.equal(versionAtLeast(ver("0.3.0"), ver("0.2.99")), true);
   });
 
+  it("修订段也是数值比：0.3.1 > 0.3.0", () => {
+    assert.equal(versionAtLeast(ver("0.3.1"), ver("0.3.0")), true);
+    assert.equal(versionAtLeast(ver("0.3.0"), ver("0.3.1")), false);
+  });
+
   it("修订段也是数值比：0.2.10 > 0.2.9（字符串比会判反）", () => {
     assert.equal(versionAtLeast(ver("0.2.10"), ver("0.2.9")), true);
     assert.equal(versionAtLeast(ver("0.2.9"), ver("0.2.10")), false);
@@ -105,7 +112,7 @@ describe("tooOldZgVersion", () => {
   });
 
   it("更高版本一律放行", () => {
-    for (const text of [ABOVE, "0.3.0", ONE_ZERO, "2.0.0"]) {
+    for (const text of [ABOVE, ONE_ZERO, "2.0.0"]) {
       assert.equal(tooOldZgVersion(text), undefined, `${text} 应放行`);
     }
   });
@@ -113,6 +120,7 @@ describe("tooOldZgVersion", () => {
   it("更低版本：交回实际版本供文案回显", () => {
     assert.deepEqual(tooOldZgVersion(`${BELOW}\n`), { major: 0, minor: 2, patch: 2 });
     assert.deepEqual(tooOldZgVersion(`${OLD}\n`), { major: 0, minor: 1, patch: 9 });
+    assert.deepEqual(tooOldZgVersion("0.3.0\n"), { major: 0, minor: 3, patch: 0 });
   });
 
   it("读不懂的一律按「探测不到」放行，绝不拿猜出来的版本去拦真实用户", () => {
@@ -139,5 +147,22 @@ describe("tooOldZgVersion", () => {
     );
     assert.equal(formatZgVersion(parsedMinimum), MINIMUM_ZG_VERSION);
     assert.equal(tooOldZgVersion(MINIMUM_ZG_VERSION), undefined);
+  });
+});
+
+describe("索引版本下限（minimumIndexVersion）", () => {
+  it("0.3.2 及以上要求 indexVersion 3；0.3.1 及更老或版本未知按 2", () => {
+    assert.equal(minimumIndexVersion({ major: 0, minor: 3, patch: 2 }), 3);
+    assert.equal(minimumIndexVersion({ major: 0, minor: 4, patch: 0 }), 3);
+    assert.equal(minimumIndexVersion({ major: 1, minor: 0, patch: 0 }), 3);
+    assert.equal(minimumIndexVersion({ major: 0, minor: 3, patch: 1 }), 2);
+    assert.equal(minimumIndexVersion({ major: 0, minor: 2, patch: 9 }), 2);
+    assert.equal(minimumIndexVersion(undefined), 2);
+  });
+
+  it("isBelowMinimumZgVersion 与 tooOldZgVersion 同源：0.3.1 够新、0.3.0 太老", () => {
+    assert.equal(isBelowMinimumZgVersion({ major: 0, minor: 3, patch: 0 }), true);
+    assert.equal(isBelowMinimumZgVersion({ major: 0, minor: 3, patch: 1 }), false);
+    assert.equal(isBelowMinimumZgVersion({ major: 0, minor: 4, patch: 0 }), false);
   });
 });

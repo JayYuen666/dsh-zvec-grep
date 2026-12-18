@@ -13,6 +13,7 @@ import { remoteMethods } from "@deepseek-ai/dsh-typert-protocol";
 import {
   attachIndexWrite,
   installRebuildRemote,
+  spawnIndexWrite,
   ZvecRebuildService,
 } from "../lib/rebuild-remote.ts";
 import type {
@@ -22,6 +23,7 @@ import type {
   ZvecRebuildDeps,
 } from "../lib/rebuild-remote.ts";
 import { runtimePlatform } from "../lib/platform.ts";
+import type { PathPlatform } from "../lib/platform.ts";
 import type { ZgDeployConfig } from "../lib/zg-config.ts";
 import type { RebuildRegistry } from "../lib/rebuild-state.ts";
 import { REBUILD_REMOTE_NAMESPACE } from "../lib/rebuild-shape.ts";
@@ -33,7 +35,7 @@ import { MESSAGES } from "../lib/messages.ts";
 const REBUILD_COMMAND = "zg --index /repo --rebuild";
 
 /** 最小依赖：方法在这些用例里只会走到「注册表缺席 / 空侧表 / 空白名单」三支。 */
-function depsOf(): ZvecRebuildDeps {
+function depsOf(platform: PathPlatform = runtimePlatform()): ZvecRebuildDeps {
   return {
     // type-escape: 宿主替身只实现被测路径用到的 shell/jobs 面
     host: {
@@ -53,7 +55,7 @@ function depsOf(): ZvecRebuildDeps {
     } as unknown as RebuildHost,
     // 只用到几处，但**按字段类型**转换而不是 `as never`：字段名写错、或这几处的签名
     // 变了，返回值就不满足 ZvecRebuildDeps，编译期当场红；`as never` 会把这些静默吃掉。
-    platform: runtimePlatform(),
+    platform,
     // type-escape: 空配置占位，按 ZgDeployConfig 断言；用例不读配置字段
     config: {} as unknown as ZgDeployConfig,
     messages: () => MESSAGES.zh,
@@ -300,7 +302,7 @@ describe("官方 Typert Remote 源模式：重建服务", () => {
     assert.equal(records.size, 0, "一条收失败不能跳过 records.clear()");
   });
 
-  it("rebuild 在注册表缺席时给可行动错误（root 要过得了绝对路径那关，故只在 POSIX 上成立）", async () => {
+  it("rebuild 在注册表缺席时给可行动错误（root 先过绝对路径校验）", async () => {
     const ctx = new Context();
     installRebuildRemote(ctx, depsOf());
     const service = ctx.get(REBUILD_REMOTE_NAMESPACE) as ZvecRebuildService;
@@ -532,5 +534,28 @@ describe("客户端读取器：remote 现读与挂载缓存", () => {
     }
     // 合法值原样通过（root 会 trim，两侧空白不属于路径的一部分）。
     assert.deepEqual(rebuildCodec.create().parse({ root: " /repo " }), { root: "/repo" });
+  });
+});
+
+describe("spawnIndexWrite：未提供能力回调时的新索引参数门", () => {
+  it("路由没有 indexCapabilities 时按全不支持处理：构造期点名拒绝", async () => {
+    const cases = [
+      { platform: "posix", root: "/ws" },
+      { platform: "win32", root: String.raw`C:\ws` },
+    ] as const;
+    await Promise.all(
+      cases.map(async ({ platform, root }) => {
+        const result = await spawnIndexWrite(
+          depsOf(platform),
+          MESSAGES.zh,
+          { root, ftsLang: "zh" },
+          "local/potion-code-16m-v2",
+        );
+        assert.equal("error" in result, true, platform);
+        if ("error" in result) {
+          assert.match(result.error, /当前安装的 zg 不支持 --fts-lang/u, platform);
+        }
+      }),
+    );
   });
 });

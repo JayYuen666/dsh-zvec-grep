@@ -8,6 +8,7 @@ import {
   buildSearchCommand,
   buildIndexCommand,
   buildStatusCommand,
+  buildRelationshipCommand,
   clientModeOf,
   requestsBackgroundRefresh,
   DEFAULT_CLIENT_MODE,
@@ -18,12 +19,15 @@ import {
 import type { BuiltCommand } from "../lib/cli.ts";
 // 默认 embedding 用 lib 侧那份常量：本地再抄一份字面量，改名时不会有任何门红。
 import { DEFAULT_EMBEDDING } from "../lib/embedding-catalog.ts";
+import { NO_ZG_CAPABILITIES } from "../lib/zg-capabilities.ts";
+import type { ZgCapabilities } from "../lib/zg-capabilities.ts";
 import {
   shq,
   MAX_COMMAND_BYTES,
   MAX_FILTER_CHARS,
   MAX_QUERY_CHARS,
   MAX_QUERY_ROUTES,
+  MAX_SYMBOL_CHARS,
   singleOrList,
   stringList,
   SECRET_EXCLUDE_GLOBS,
@@ -37,6 +41,10 @@ import { MESSAGES } from "../lib/messages.ts";
 const zhMessages = MESSAGES.zh;
 /** 时间过滤样例（穷举/索引/文件三通道共用，多处用例引同一份）。 */
 const AFTER_2024 = "2024-01-01";
+
+const EXTERNAL_INDEX_DIR = "/store/idx";
+const CUSTOM_HTTP_REF = "http/private";
+const EVIL_HTTP_REF = "evil/http://attacker/x";
 
 describe("shq（POSIX 单引号转义）", () => {
   it("普通字符串原样包单引号", () => {
@@ -699,6 +707,51 @@ describe("buildIndexCommand", () => {
     assert.ok(on.command.includes("--hidden --no-ignore --nested-git"), on.command);
   });
 
+  it("graph=true/false 透传 --graph / --graph=false，省略保留已保存设置；显式 false 扫描规则带 =false", () => {
+    const omitted = buildIndexCommand({ root: "/ws" }, DEFAULT_EMBEDDING, zhMessages);
+    assert.doesNotMatch(omitted.command, /--graph|--hidden|--no-ignore|--nested-git|--follow/u);
+    const on = buildIndexCommand(
+      {
+        root: "/ws",
+        rebuild: true,
+        graph: true,
+        hidden: false,
+        noIgnore: false,
+        nestedGit: false,
+        maxDepth: 2,
+        maxFileSizeBytes: 1_048_576,
+        follow: false,
+        embeddingConcurrency: 4,
+        device: "metal",
+      },
+      DEFAULT_EMBEDDING,
+      zhMessages,
+    );
+    // 旗标顺序固定：rebuild → graph → globs 段 → hidden → no-ignore → nested-git →
+    // max-depth → max-filesize → follow → embedding-concurrency → device → mode。
+    assert.equal(
+      on.command,
+      `zg --index '/ws' --embedding '${DEFAULT_EMBEDDING}' --rebuild --graph ${SECRET_ARGS} ` +
+        `--hidden=false --no-ignore=false --nested-git=false --max-depth 2 --max-filesize 1048576 ` +
+        `--follow=false --embedding-concurrency 4 --device 'metal' --mode auto`,
+    );
+    const off = buildIndexCommand({ root: "/ws", graph: false }, DEFAULT_EMBEDDING, zhMessages);
+    assert.ok(off.command.includes("--graph=false"), off.command);
+    assert.ok(!off.command.includes("--graph "), off.command);
+  });
+
+  it("保存型布尔旗标非布尔即拒（false 合法、字符串与数字不静默转布尔）", () => {
+    for (const name of ["hidden", "noIgnore", "nestedGit", "follow", "graph"]) {
+      for (const bad of ["true", 1, {}, []]) {
+        assert.throws(
+          () => buildIndexCommand({ root: "/ws", [name]: bad }, DEFAULT_EMBEDDING, zhMessages),
+          new RegExp(`${name} 必须是布尔值`, "u"),
+          `${name}=${JSON.stringify(bad)} 应被拒`,
+        );
+      }
+    }
+  });
+
   it("excludeSecrets=false 关闭密钥排除", () => {
     const { command } = buildIndexCommand(
       { root: "/ws", excludeSecrets: false },
@@ -783,7 +836,15 @@ describe("buildIndexCommand", () => {
     let message = "";
     try {
       buildIndexCommand(
-        { root: "/ws", drop: true, rebuild: true, embedding: "x", maxDepth: 2, hidden: true },
+        {
+          root: "/ws",
+          drop: true,
+          rebuild: true,
+          embedding: "x",
+          maxDepth: 2,
+          hidden: true,
+          graph: true,
+        },
         DEFAULT_EMBEDDING,
         zhMessages,
       );
@@ -792,7 +853,7 @@ describe("buildIndexCommand", () => {
       message = error instanceof Error ? error.message : String(error);
     }
     assert.match(message, /drop 与这些索引侧参数互斥/u);
-    for (const name of ["rebuild", "embedding", "maxDepth", "hidden"]) {
+    for (const name of ["rebuild", "embedding", "maxDepth", "hidden", "graph"]) {
       assert.ok(message.includes(name), `要点名 ${name}：${message}`);
     }
     // 显式 null 与缺省同样按「没给」处理，不算携带。
@@ -850,6 +911,348 @@ describe("buildIndexCommand", () => {
   });
 });
 
+describe("未发布 HEAD 索引选项（--index-dir 与 FTS 选项族）", () => {
+  const ALL_CAPS: ZgCapabilities = {
+    indexDir: true,
+    ftsLang: true,
+    ftsTokenizer: true,
+    ftsFilters: true,
+    autoCodeFilter: true,
+    ftsExtraParams: true,
+  };
+
+  it("全部新选项按固定顺序渲染在 nested-git 之后、max-depth 之前", () => {
+    const { command } = buildIndexCommand(
+      {
+        root: "/ws",
+        excludeSecrets: false,
+        hidden: true,
+        nestedGit: true,
+        indexDir: EXTERNAL_INDEX_DIR,
+        ftsLang: "zh",
+        ftsTokenizer: "jieba",
+        ftsFilters: ["code", "lowercase"],
+        autoCodeFilter: false,
+        ftsExtraParams: { stopwords: ["foo"], compact: true },
+        maxDepth: 2,
+      },
+      DEFAULT_EMBEDDING,
+      zhMessages,
+      { mode: "auto", allowRemote: false, capabilities: ALL_CAPS },
+    );
+    assert.equal(
+      command,
+      `zg --index '/ws' --embedding '${DEFAULT_EMBEDDING}' --hidden --nested-git ` +
+        `--index-dir '/store/idx' --fts-lang 'zh' --fts-tokenizer 'jieba' ` +
+        `--fts-filter 'code,lowercase' --no-auto-code-filter ` +
+        `--fts-extra-params '{"stopwords":["foo"],"compact":true}' --max-depth 2 ` +
+        `--device 'auto' --mode auto`,
+    );
+  });
+
+  it("当前 zg 不支持对应旗标时构造期点名拒绝（默认能力表全 false）", () => {
+    const cases: readonly (readonly [Record<string, unknown>, string])[] = [
+      [{ indexDir: EXTERNAL_INDEX_DIR }, "--index-dir"],
+      [{ ftsLang: "zh" }, "--fts-lang"],
+      [{ ftsTokenizer: "jieba" }, "--fts-tokenizer"],
+      [{ ftsFilters: ["code"] }, "--fts-filter"],
+      [{ autoCodeFilter: false }, "--no-auto-code-filter"],
+      [{ ftsExtraParams: { a: 1 } }, "--fts-extra-params"],
+    ];
+    for (const [extra, flag] of cases) {
+      assert.throws(
+        () =>
+          buildIndexCommand({ root: "/ws", ...extra }, DEFAULT_EMBEDDING, zhMessages, {
+            mode: "auto",
+            allowRemote: false,
+            capabilities: NO_ZG_CAPABILITIES,
+          }),
+        new RegExp(`当前安装的 zg 不支持 ${flag}`, "u"),
+        JSON.stringify(extra),
+      );
+    }
+    // 部分能力：只放行已支持的，未支持的照旧点名。
+    assert.throws(
+      () =>
+        buildIndexCommand({ root: "/ws", ftsLang: "zh" }, DEFAULT_EMBEDDING, zhMessages, {
+          mode: "auto",
+          allowRemote: false,
+          capabilities: { ...ALL_CAPS, ftsLang: false },
+        }),
+      /不支持 --fts-lang/u,
+    );
+  });
+
+  it("ftsFilters 空数组/空串发 --fts-filter '' 表达清除；autoCodeFilter=true 不发旗标也不需要能力", () => {
+    const empty = buildIndexCommand(
+      { root: "/ws", excludeSecrets: false, ftsFilters: [] },
+      DEFAULT_EMBEDDING,
+      zhMessages,
+      { mode: "auto", allowRemote: false, capabilities: ALL_CAPS },
+    ).command;
+    assert.ok(empty.includes("--fts-filter ''"), empty);
+    const emptyString = buildIndexCommand(
+      { root: "/ws", excludeSecrets: false, ftsFilters: "" },
+      DEFAULT_EMBEDDING,
+      zhMessages,
+      { mode: "auto", allowRemote: false, capabilities: ALL_CAPS },
+    ).command;
+    assert.ok(emptyString.includes("--fts-filter ''"), emptyString);
+    const singleString = buildIndexCommand(
+      { root: "/ws", excludeSecrets: false, ftsFilters: "code,lowercase" },
+      DEFAULT_EMBEDDING,
+      zhMessages,
+      { mode: "auto", allowRemote: false, capabilities: ALL_CAPS },
+    ).command;
+    assert.ok(singleString.includes("--fts-filter 'code,lowercase'"), singleString);
+    const trueFlag = buildIndexCommand(
+      { root: "/ws", autoCodeFilter: true },
+      DEFAULT_EMBEDDING,
+      zhMessages,
+      { mode: "auto", allowRemote: false, capabilities: NO_ZG_CAPABILITIES },
+    ).command;
+    assert.ok(!trueFlag.includes("--no-auto-code-filter"));
+    assert.throws(
+      () =>
+        buildIndexCommand({ root: "/ws", autoCodeFilter: "false" }, DEFAULT_EMBEDDING, zhMessages, {
+          mode: "auto",
+          allowRemote: false,
+          capabilities: ALL_CAPS,
+        }),
+      /autoCodeFilter 必须是布尔值/u,
+    );
+  });
+
+  it("ftsExtraParams 只收纯 JSON 对象；空对象序列化为 '{}'", () => {
+    const empty = buildIndexCommand(
+      { root: "/ws", excludeSecrets: false, ftsExtraParams: {} },
+      DEFAULT_EMBEDDING,
+      zhMessages,
+      { mode: "auto", allowRemote: false, capabilities: ALL_CAPS },
+    ).command;
+    assert.ok(empty.includes("--fts-extra-params '{}'"), empty);
+    for (const bad of [[1, 2], "x", 3, []]) {
+      assert.throws(
+        () =>
+          buildIndexCommand({ root: "/ws", ftsExtraParams: bad }, DEFAULT_EMBEDDING, zhMessages, {
+            mode: "auto",
+            allowRemote: false,
+            capabilities: ALL_CAPS,
+          }),
+        /ftsExtraParams 必须是 JSON 对象/u,
+        JSON.stringify(bad),
+      );
+    }
+    const circular: Record<string, unknown> = {};
+    circular["self"] = circular;
+    assert.throws(
+      () =>
+        buildIndexCommand(
+          { root: "/ws", ftsExtraParams: circular },
+          DEFAULT_EMBEDDING,
+          zhMessages,
+          { mode: "auto", allowRemote: false, capabilities: ALL_CAPS },
+        ),
+      /ftsExtraParams 必须是 JSON 对象[\s\S]*unserializable/u,
+    );
+  });
+
+  it("indexDir 必须是绝对路径（posix / win32 各自方言），drop 携带任一新参数一并拒绝", () => {
+    assert.throws(
+      () =>
+        buildIndexCommand(
+          { root: "/ws", indexDir: "relative/store" },
+          DEFAULT_EMBEDDING,
+          zhMessages,
+          { mode: "auto", allowRemote: false, capabilities: ALL_CAPS },
+        ),
+      /indexDir 必须是绝对路径/u,
+    );
+    const win = buildIndexCommand(
+      {
+        root: String.raw`C:\ws`,
+        platform: "win32",
+        excludeSecrets: false,
+        indexDir: String.raw`C:\store\idx`,
+      },
+      DEFAULT_EMBEDDING,
+      zhMessages,
+      { mode: "auto", allowRemote: false, capabilities: ALL_CAPS },
+    ).command;
+    assert.ok(win.includes("--index-dir"), win);
+    assert.throws(
+      () =>
+        buildIndexCommand(
+          { root: String.raw`C:\ws`, platform: "win32", indexDir: String.raw`relative\idx` },
+          DEFAULT_EMBEDDING,
+          zhMessages,
+          { mode: "auto", allowRemote: false, capabilities: ALL_CAPS },
+        ),
+      /indexDir 必须是绝对路径/u,
+    );
+    assert.throws(
+      () =>
+        buildIndexCommand(
+          { root: "/ws", drop: true, indexDir: EXTERNAL_INDEX_DIR, ftsLang: "zh" },
+          DEFAULT_EMBEDDING,
+          zhMessages,
+          { mode: "auto", allowRemote: false, capabilities: ALL_CAPS },
+        ),
+      /drop 与这些索引侧参数互斥：indexDir \| ftsLang/u,
+    );
+  });
+});
+
+describe("自定义 http/<名称> 远程 embedding 引用", () => {
+  it("allowRemote=true 时放行并自动带 --allow-remote（含作为默认 embedding 的情况）", () => {
+    const explicit = buildIndexCommand(
+      { root: "/ws", embedding: CUSTOM_HTTP_REF },
+      DEFAULT_EMBEDDING,
+      zhMessages,
+      { mode: "auto", allowRemote: true },
+    ).command;
+    assert.ok(explicit.includes("--embedding 'http/private' --allow-remote"), explicit);
+    const asDefault = buildIndexCommand({ root: "/ws" }, CUSTOM_HTTP_REF, zhMessages, {
+      mode: "auto",
+      allowRemote: true,
+    }).command;
+    assert.ok(asDefault.includes("--embedding 'http/private' --allow-remote"), asDefault);
+  });
+
+  it("allowRemote=false 时拒绝并指向部署开关；形状非法者即使开放也不放行", () => {
+    assert.throws(
+      () =>
+        buildIndexCommand(
+          { root: "/ws", embedding: CUSTOM_HTTP_REF },
+          DEFAULT_EMBEDDING,
+          zhMessages,
+        ),
+      /allowRemoteEmbedding/u,
+    );
+    const badRefs = ["http/", "http/a/b", EVIL_HTTP_REF];
+    for (const bad of badRefs) {
+      assert.throws(
+        () =>
+          buildIndexCommand({ root: "/ws", embedding: bad }, DEFAULT_EMBEDDING, zhMessages, {
+            mode: "auto",
+            allowRemote: true,
+          }),
+        /候选清单内/u,
+        bad,
+      );
+    }
+  });
+});
+
+describe("buildRelationshipCommand（0.3.1 --callers / --callees）", () => {
+  it("最小调用：默认 limit 20、mode auto，symbol 与 root 位于 -- 之后", () => {
+    const relation = buildRelationshipCommand(
+      { root: "/ws", symbol: " Class::method " },
+      zhMessages,
+      "callers",
+    );
+    assert.equal(relation.workdir, "/ws");
+    assert.equal(relation.command, "zg --callers --limit 20 --mode auto -- 'Class::method' '/ws'");
+  });
+
+  it("callees + globs/iglob/limit/mode：旗标次序固定，symbol 先于 root", () => {
+    const relation = buildRelationshipCommand(
+      {
+        root: "/ws",
+        symbol: "Class.method",
+        globs: ["src/**", "lib/**"],
+        insensitiveGlobs: "DOC/**",
+        limit: 50,
+      },
+      zhMessages,
+      "callees",
+      "server",
+    );
+    assert.equal(
+      relation.command,
+      "zg --callees --limit 50 --glob 'src/**' --glob 'lib/**' --iglob 'DOC/**' " +
+        "--mode server -- 'Class.method' '/ws'",
+    );
+  });
+
+  it("symbol 以 - 开头时仍放在 -- 之后，不会被 clap 当成选项", () => {
+    const relation = buildRelationshipCommand(
+      { root: "/ws", symbol: "-danger'name" },
+      zhMessages,
+      "callers",
+    );
+    assert.ok(relation.command.includes(String.raw`-- '-danger'\''name' '/ws'`), relation.command);
+  });
+
+  it("symbol 必填、trim、类型与长度上限（1-256）都在构造期校验", () => {
+    assert.throws(
+      () => buildRelationshipCommand({ root: "/ws" }, zhMessages, "callers"),
+      /symbol 必填/u,
+    );
+    assert.throws(
+      () => buildRelationshipCommand({ root: "/ws", symbol: "   " }, zhMessages, "callees"),
+      /symbol 必填/u,
+    );
+    assert.throws(
+      () => buildRelationshipCommand({ root: "/ws", symbol: 42 }, zhMessages, "callers"),
+      /symbol 必须是字符串（收到 number）/u,
+    );
+    assert.throws(
+      () =>
+        buildRelationshipCommand(
+          { root: "/ws", symbol: "x".repeat(MAX_SYMBOL_CHARS + 1) },
+          zhMessages,
+          "callers",
+        ),
+      new RegExp(`symbol 超过 ${MAX_SYMBOL_CHARS} 字符上限`, "u"),
+    );
+    const max = buildRelationshipCommand(
+      { root: "/ws", symbol: ` ${"x".repeat(MAX_SYMBOL_CHARS)} ` },
+      zhMessages,
+      "callers",
+    );
+    assert.ok(max.command.includes(`'${"x".repeat(MAX_SYMBOL_CHARS)}'`));
+  });
+
+  it("limit / globs / root 沿用同一套校验与错误文案", () => {
+    assert.throws(
+      () =>
+        buildRelationshipCommand({ root: "/ws", symbol: "foo", limit: 0 }, zhMessages, "callers"),
+      /limit 超出允许范围 1–50/u,
+    );
+    assert.throws(
+      () =>
+        buildRelationshipCommand({ root: "/ws", symbol: "foo", limit: 51 }, zhMessages, "callers"),
+      /limit 超出允许范围 1–50/u,
+    );
+    assert.throws(
+      () =>
+        buildRelationshipCommand(
+          { root: "/ws", symbol: "foo", globs: ["src/**", 5] },
+          zhMessages,
+          "callers",
+        ),
+      /globs 含非字符串项（number）/u,
+    );
+    assert.throws(
+      () => buildRelationshipCommand({ root: "ws", symbol: "foo" }, zhMessages, "callers"),
+      /绝对路径/u,
+    );
+  });
+
+  it("关系命令也透传 clientMode 三档", () => {
+    for (const mode of ["auto", "direct", "server"] as const) {
+      const relation = buildRelationshipCommand(
+        { root: "/ws", symbol: "foo" },
+        zhMessages,
+        "callees",
+        mode,
+      );
+      assert.ok(relation.command.includes(`--mode ${mode}`), relation.command);
+    }
+  });
+});
+
 describe("embedding 构造期 allowlist（0.3.0：本地 ∪ 远程闭集）", () => {
   const LOCAL = "local/potion-code-16m-v2";
 
@@ -873,7 +1276,7 @@ describe("embedding 构造期 allowlist（0.3.0：本地 ∪ 远程闭集）", (
       REMOTE_REFERENCE,
       "qwen/qwen3.7-text-embedding",
       "local/does-not-exist",
-      "evil/http://attacker/x",
+      EVIL_HTTP_REF,
       "not-a-provider/model",
     ]) {
       assert.throws(
@@ -895,8 +1298,7 @@ describe("embedding 构造期 allowlist（0.3.0：本地 ∪ 远程闭集）", (
       { root: "/ws", embedding: REMOTE_REFERENCE },
       DEFAULT_EMBEDDING,
       zhMessages,
-      "auto",
-      true,
+      { mode: "auto", allowRemote: true },
     );
     assert.ok(command.includes(`--embedding '${REMOTE_REFERENCE}'`));
     // 旗标紧跟 --embedding（0.3.0 的 Embedding options 组）。
@@ -912,24 +1314,20 @@ describe("embedding 构造期 allowlist（0.3.0：本地 ∪ 远程闭集）", (
     assert.throws(
       () =>
         buildIndexCommand(
-          { root: "/ws", embedding: "evil/http://attacker/x" },
+          { root: "/ws", embedding: EVIL_HTTP_REF },
           DEFAULT_EMBEDDING,
           zhMessages,
-          "auto",
-          true,
+          { mode: "auto", allowRemote: true },
         ),
       /候选清单内/u,
     );
   });
 
   it("缺省引用是远程且部署开放时同样带 --allow-remote（设置卡允许默认模型选远程组）", () => {
-    const { command } = buildIndexCommand(
-      { root: "/ws" },
-      REMOTE_REFERENCE,
-      zhMessages,
-      "auto",
-      true,
-    );
+    const { command } = buildIndexCommand({ root: "/ws" }, REMOTE_REFERENCE, zhMessages, {
+      mode: "auto",
+      allowRemote: true,
+    });
     assert.ok(command.includes(`--embedding '${REMOTE_REFERENCE}' --allow-remote`));
     // 部署未开放时缺省远程引用同样被拒（构造期闭集 allowlist 对默认值同样生效）。
     assert.throws(
@@ -955,8 +1353,7 @@ describe("embedding 构造期 allowlist（0.3.0：本地 ∪ 远程闭集）", (
       { root: "/ws", embedding: REMOTE_REFERENCE, ...EXTRA_REMOTE_KEYS },
       DEFAULT_EMBEDDING,
       zhMessages,
-      "auto",
-      true,
+      { mode: "auto", allowRemote: true },
     );
     assert.ok(!command.includes("sk-x"), "命令行里不得出现 api key");
     assert.ok(!command.includes("attacker.example"), "命令行里不得出现端点");
@@ -1079,13 +1476,10 @@ describe("传输模式（缺省自动，三条命令同源）", () => {
   it("检索 / 索引 / 状态三条命令透传同一个模式", () => {
     for (const mode of ["auto", "direct", "server"] as const) {
       const search = buildSearchCommand({ root: "/ws", query: "q" }, zhMessages, mode);
-      const index = buildIndexCommand({ root: "/ws" }, DEFAULT_EMBEDDING, zhMessages, mode);
-      const drop = buildIndexCommand(
-        { root: "/ws", drop: true },
-        DEFAULT_EMBEDDING,
-        zhMessages,
+      const index = buildIndexCommand({ root: "/ws" }, DEFAULT_EMBEDDING, zhMessages, { mode });
+      const drop = buildIndexCommand({ root: "/ws", drop: true }, DEFAULT_EMBEDDING, zhMessages, {
         mode,
-      );
+      });
       const status = buildStatusCommand({ root: "/ws" }, zhMessages, mode);
       for (const command of [search.command, index.command, drop.command, status.command]) {
         assert.ok(command.endsWith(`--mode ${mode}`), `模式未透传到命令：${command}`);

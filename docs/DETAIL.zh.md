@@ -1,6 +1,6 @@
 # Zvec 索引检索
 
-![语义雷达：三枚 zg 工具，外围是 search-first 配额、CLI/MCP 传输、embedding 目录与 Rebuild 作业。](images/capability-map.zh.svg)
+![语义雷达：五枚 zg 工具（含 graph 图索引与 zg_callers / zg_callees 关系查询），外围是 search-first 配额、CLI/MCP 传输、embedding 目录与 Rebuild 作业。](images/capability-map.zh.svg)
 
 ![六站检索流程：查询与 root、search-first 门、索引 embedding、daemon 检索、排序结果、可选 Rebuild。](images/search-flow.zh.svg)
 

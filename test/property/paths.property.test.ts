@@ -4,7 +4,18 @@
 // oracle 只按 lib/cli.ts 与 lib/search-predicates.ts 头注写明的契约实现，不从实现代码派生。
 import { describe, it } from "vitest";
 import assert from "node:assert/strict";
-import fc from "fast-check";
+import {
+  array as fcArray,
+  assert as fcAssert,
+  boolean as fcBoolean,
+  constant as fcConstant,
+  double as fcDouble,
+  integer as fcInteger,
+  oneof as fcOneof,
+  property as fcProperty,
+  string as fcString,
+  stringMatching as fcStringMatching,
+} from "fast-check";
 
 import { MESSAGES } from "../../lib/messages.ts";
 import {
@@ -22,22 +33,22 @@ import { shq } from "../../lib/argv-guard.ts";
 const { zh } = MESSAGES;
 
 /** 合法路径段：字母数字开头，不含 `/`、`.` 开头、NUL——生成器层面就排除掉歧义形状。 */
-const segmentArb = fc.stringMatching(/^[A-Za-z0-9][\w.-]{0,7}$/u);
+const segmentArb = fcStringMatching(/^[A-Za-z0-9][\w.-]{0,7}$/u);
 
 /** 由段生成的绝对路径（≥1 段，永不归一成 `/`）。 */
-const absolutePathArb = fc
-  .array(segmentArb, { minLength: 1, maxLength: 5 })
-  .map((segments) => `/${segments.join("/")}`);
+const absolutePathArb = fcArray(segmentArb, { minLength: 1, maxLength: 5 }).map(
+  (segments) => `/${segments.join("/")}`,
+);
 
 /** 词法 token：普通段、父段、当前段、空段。 */
-const lexTokenArb = fc.oneof(segmentArb, fc.constant(".."), fc.constant("."), fc.constant(""));
-const lexSeqArb = fc.array(lexTokenArb, { maxLength: 10 });
+const lexTokenArb = fcOneof(segmentArb, fcConstant(".."), fcConstant("."), fcConstant(""));
+const lexSeqArb = fcArray(lexTokenArb, { maxLength: 10 });
 /** 同上，但不含空段（幂等性质只对可归一输入有意义）。 */
-const lexTokenNoEmptyArb = fc.oneof(segmentArb, fc.constant(".."), fc.constant("."));
-const lexSeqNoEmptyArb = fc.array(lexTokenNoEmptyArb, { maxLength: 8 });
+const lexTokenNoEmptyArb = fcOneof(segmentArb, fcConstant(".."), fcConstant("."));
+const lexSeqNoEmptyArb = fcArray(lexTokenNoEmptyArb, { maxLength: 8 });
 
-const rootSegmentsArb = fc.array(segmentArb, { minLength: 1, maxLength: 4 });
-const tailSegmentsArb = fc.array(segmentArb, { maxLength: 3 });
+const rootSegmentsArb = fcArray(segmentArb, { minLength: 1, maxLength: 4 });
+const tailSegmentsArb = fcArray(segmentArb, { maxLength: 3 });
 
 /** 非 `/` 开头的根形状（win32 盘符、UNC、盘符相对、相对路径、空白）。 */
 const nonAbsoluteRoots = [
@@ -56,26 +67,26 @@ const nonAbsoluteRoots = [
 ];
 
 /** 显式 root 位置上的非字符串值。 */
-const nonStringValueArb = fc.oneof(
-  fc.integer(),
-  fc.boolean(),
-  fc.double(),
-  fc.constant({ root: 1 }),
-  fc.constant([1]),
+const nonStringValueArb = fcOneof(
+  fcInteger(),
+  fcBoolean(),
+  fcDouble(),
+  fcConstant({ root: 1 }),
+  fcConstant([1]),
 );
 
 /** 与根不相交的外部绝对路径（首段写死，构造性保证与任何生成的根都不相交）。 */
-const externalPathArb = fc
-  .array(segmentArb, { minLength: 1, maxLength: 4 })
-  .map((segments) => `/elsewhere/${segments.join("/")}`);
+const externalPathArb = fcArray(segmentArb, { minLength: 1, maxLength: 4 }).map(
+  (segments) => `/elsewhere/${segments.join("/")}`,
+);
 
 /** 任意短文本（引号隔离与 shq 往返用）。 */
-const shortTextArb = fc.string({ maxLength: 40 });
+const shortTextArb = fcString({ maxLength: 40 });
 
 /** 不带尾斜杠且非空的串（normalizeRoot 的恒等区）。 */
-const noTrailingSlashArb = fc
-  .string({ maxLength: 64 })
-  .filter((value) => !value.endsWith("/") && value.length > 0);
+const noTrailingSlashArb = fcString({ maxLength: 64 }).filter(
+  (value) => !value.endsWith("/") && value.length > 0,
+);
 
 /** 栈式归一模型：丢掉空段与 `.`、`..` 弹栈、越根即抛。按 normalizeAbsolutePath 的头注契约独立实现。 */
 function modelNormalize(segments: readonly string[]): string {
@@ -99,9 +110,9 @@ function modelInsideAbsolute(root: string, target: string): boolean {
 }
 
 describe("normalizeRoot 的性质", () => {
-  it("幂等，且归一后永不再以 / 结尾（除根自身）", () => {
-    fc.assert(
-      fc.property(fc.string({ maxLength: 64 }), (root) => {
+  it("幂等，且归一后永不再以 / 结尾（除根自身）", async () => {
+    await fcAssert(
+      fcProperty(fcString({ maxLength: 64 }), (root) => {
         const once = normalizeRoot(root);
         assert.equal(normalizeRoot(once), once);
         assert.ok(once === "/" || !once.endsWith("/"));
@@ -109,9 +120,9 @@ describe("normalizeRoot 的性质", () => {
     );
   });
 
-  it("只剥尾部斜杠：不带尾斜杠的非空输入原样返回（空串的固定点是 /）", () => {
-    fc.assert(
-      fc.property(noTrailingSlashArb, (root) => {
+  it("只剥尾部斜杠：不带尾斜杠的非空输入原样返回（空串的固定点是 /）", async () => {
+    await fcAssert(
+      fcProperty(noTrailingSlashArb, (root) => {
         assert.equal(normalizeRoot(root), root);
       }),
     );
@@ -124,9 +135,9 @@ describe("normalizeRoot 的性质", () => {
 });
 
 describe("normalizeAbsolutePath 对栈式归一模型", () => {
-  it("任意段序列（含 ./..//）与模型同判：同结果或同抛", () => {
-    fc.assert(
-      fc.property(lexSeqArb, (segments) => {
+  it("任意段序列（含 ./..//）与模型同判：同结果或同抛", async () => {
+    await fcAssert(
+      fcProperty(lexSeqArb, (segments) => {
         const path = segments.join("/");
         let model = "";
         let modelThrew = false;
@@ -144,9 +155,9 @@ describe("normalizeAbsolutePath 对栈式归一模型", () => {
     );
   });
 
-  it("可归一的输入幂等", () => {
-    fc.assert(
-      fc.property(lexSeqNoEmptyArb, (segments) => {
+  it("可归一的输入幂等", async () => {
+    await fcAssert(
+      fcProperty(lexSeqNoEmptyArb, (segments) => {
         const path = segments.join("/");
         try {
           const once = normalizeAbsolutePath(path, zh);
@@ -160,9 +171,9 @@ describe("normalizeAbsolutePath 对栈式归一模型", () => {
 });
 
 describe("assertAbsoluteRoot 的性质", () => {
-  it("非字符串一律 TypeError，绝不会静默接受", () => {
-    fc.assert(
-      fc.property(nonStringValueArb, (value) => {
+  it("非字符串一律 TypeError，绝不会静默接受", async () => {
+    await fcAssert(
+      fcProperty(nonStringValueArb, (value) => {
         assert.throws(() => assertAbsoluteRoot(value, zh), TypeError);
       }),
     );
@@ -174,20 +185,20 @@ describe("assertAbsoluteRoot 的性质", () => {
     }
   });
 
-  it("归一后为文件系统根（/ 与 //）拒绝；合法绝对路径返回归一形式", () => {
+  it("归一后为文件系统根（/ 与 //）拒绝；合法绝对路径返回归一形式", async () => {
     for (const root of ["/", "//"]) {
       assert.throws(() => assertAbsoluteRoot(root, zh));
     }
-    fc.assert(
-      fc.property(absolutePathArb, (root) => {
+    await fcAssert(
+      fcProperty(absolutePathArb, (root) => {
         assert.equal(assertAbsoluteRoot(root, zh), modelNormalize(root.split("/")));
       }),
     );
   });
 
-  it("任何位置含 NUL 即拒绝", () => {
-    fc.assert(
-      fc.property(absolutePathArb, fc.integer({ min: 0, max: 8 }), (root, position) => {
+  it("任何位置含 NUL 即拒绝", async () => {
+    await fcAssert(
+      fcProperty(absolutePathArb, fcInteger({ min: 0, max: 8 }), (root, position) => {
         const injected = `${root.slice(0, position)}\u0000${root.slice(position)}`;
         assert.throws(() => assertAbsoluteRoot(injected, zh));
       }),
@@ -196,26 +207,26 @@ describe("assertAbsoluteRoot 的性质", () => {
 });
 
 describe("resolveRoot 的性质", () => {
-  it("显式非字符串绝不滑进 fallback", () => {
-    fc.assert(
-      fc.property(nonStringValueArb, absolutePathArb, (value, fallback) => {
+  it("显式非字符串绝不滑进 fallback", async () => {
+    await fcAssert(
+      fcProperty(nonStringValueArb, absolutePathArb, (value, fallback) => {
         assert.throws(() => resolveRoot(value, fallback, zh), TypeError);
       }),
     );
   });
 
-  it("显式字符串优先于 fallback，且走同一套归一", () => {
-    fc.assert(
-      fc.property(absolutePathArb, absolutePathArb, (value, fallback) => {
+  it("显式字符串优先于 fallback，且走同一套归一", async () => {
+    await fcAssert(
+      fcProperty(absolutePathArb, absolutePathArb, (value, fallback) => {
         const expected = assertAbsoluteRoot(value, zh);
         assert.equal(resolveRoot(`  ${value}  `, fallback, zh), expected);
       }),
     );
   });
 
-  it("缺席时回落 fallback 并归一；两者都缺席才报 rootRequired", () => {
-    fc.assert(
-      fc.property(absolutePathArb, (fallback) => {
+  it("缺席时回落 fallback 并归一；两者都缺席才报 rootRequired", async () => {
+    await fcAssert(
+      fcProperty(absolutePathArb, (fallback) => {
         assert.equal(resolveRoot(undefined, fallback, zh), assertAbsoluteRoot(fallback, zh));
         assert.equal(resolveRoot(null, fallback, zh), assertAbsoluteRoot(fallback, zh));
         assert.throws(() => resolveRoot(undefined, undefined, zh));
@@ -225,9 +236,9 @@ describe("resolveRoot 的性质", () => {
 });
 
 describe("pathInsideRoot 对段前缀模型", () => {
-  it("根内目标（root 自身 / 后代）恒 true，段前缀陷阱（/a/bx）恒 false", () => {
-    fc.assert(
-      fc.property(rootSegmentsArb, tailSegmentsArb, (rootSegments, extraSegments) => {
+  it("根内目标（root 自身 / 后代）恒 true，段前缀陷阱（/a/bx）恒 false", async () => {
+    await fcAssert(
+      fcProperty(rootSegmentsArb, tailSegmentsArb, (rootSegments, extraSegments) => {
         const root = `/${rootSegments.join("/")}`;
         const inside = `${root}/${extraSegments.join("/")}`;
         const sibling = `${root}x/${extraSegments.join("/")}`;
@@ -238,9 +249,9 @@ describe("pathInsideRoot 对段前缀模型", () => {
     );
   });
 
-  it("不相交的两棵树恒 false（右树首段 = 左树首段加后缀，构造性保证不相交）", () => {
-    fc.assert(
-      fc.property(rootSegmentsArb, tailSegmentsArb, (leftSegments, rightSegments) => {
+  it("不相交的两棵树恒 false（右树首段 = 左树首段加后缀，构造性保证不相交）", async () => {
+    await fcAssert(
+      fcProperty(rootSegmentsArb, tailSegmentsArb, (leftSegments, rightSegments) => {
         const left = `/${leftSegments.join("/")}`;
         const right = `/${leftSegments[0]}x/${rightSegments.join("/")}`;
         assert.equal(pathInsideRoot(right, left, zh), false);
@@ -249,9 +260,9 @@ describe("pathInsideRoot 对段前缀模型", () => {
     );
   });
 
-  it("相对目标按相对 root 解析：留根内 true，.. 逃逸 false（与栈式模型同判）", () => {
-    fc.assert(
-      fc.property(rootSegmentsArb, lexSeqNoEmptyArb, (rootSegments, relativeSegments) => {
+  it("相对目标按相对 root 解析：留根内 true，.. 逃逸 false（与栈式模型同判）", async () => {
+    await fcAssert(
+      fcProperty(rootSegmentsArb, lexSeqNoEmptyArb, (rootSegments, relativeSegments) => {
         const root = `/${rootSegments.join("/")}`;
         const relative = relativeSegments.join("/");
         const joined = `${root}/${relative}`;
@@ -266,9 +277,9 @@ describe("pathInsideRoot 对段前缀模型", () => {
     );
   });
 
-  it("缺席目标 = 检索整个工作区恒 true；根为 / 时任何绝对目标都算根内", () => {
-    fc.assert(
-      fc.property(absolutePathArb, (target) => {
+  it("缺席目标 = 检索整个工作区恒 true；根为 / 时任何绝对目标都算根内", async () => {
+    await fcAssert(
+      fcProperty(absolutePathArb, (target) => {
         assert.equal(pathInsideRoot(undefined, target, zh), true);
         assert.equal(pathInsideRoot("   ", target, zh), true);
         assert.equal(pathInsideRoot(target, "/", zh), true);
@@ -278,17 +289,17 @@ describe("pathInsideRoot 对段前缀模型", () => {
 });
 
 describe("pathsRelated 的性质", () => {
-  it("对称", () => {
-    fc.assert(
-      fc.property(absolutePathArb, absolutePathArb, (left, right) => {
+  it("对称", async () => {
+    await fcAssert(
+      fcProperty(absolutePathArb, absolutePathArb, (left, right) => {
         assert.equal(pathsRelated(left, right, zh), pathsRelated(right, left, zh));
       }),
     );
   });
 
-  it("同一棵树（祖先/后代）恒相关，段前缀陷阱恒不相关", () => {
-    fc.assert(
-      fc.property(rootSegmentsArb, tailSegmentsArb, (rootSegments, extraSegments) => {
+  it("同一棵树（祖先/后代）恒相关，段前缀陷阱恒不相关", async () => {
+    await fcAssert(
+      fcProperty(rootSegmentsArb, tailSegmentsArb, (rootSegments, extraSegments) => {
         const root = `/${rootSegments.join("/")}`;
         const child = `${root}/${extraSegments.join("/")}`;
         assert.equal(pathsRelated(root, child, zh), true);
@@ -299,17 +310,17 @@ describe("pathsRelated 的性质", () => {
 });
 
 describe("isGrepRgCommand 的引号隔离性质", () => {
-  it("单引号包裹的任意文本（含 grep 字样、换行、引号）不构成检索命令", () => {
-    fc.assert(
-      fc.property(shortTextArb, (content) => {
+  it("单引号包裹的任意文本（含 grep 字样、换行、引号）不构成检索命令", async () => {
+    await fcAssert(
+      fcProperty(shortTextArb, (content) => {
         assert.equal(isGrepRgCommand(`echo ${shq(content)}`), false);
       }),
     );
   });
 
-  it("探测旗标豁免整条命令", () => {
-    fc.assert(
-      fc.property(externalPathArb, (external) => {
+  it("探测旗标豁免整条命令", async () => {
+    await fcAssert(
+      fcProperty(externalPathArb, (external) => {
         assert.equal(isGrepRgCommand(`rg ${shq(external)} --version`), false);
         assert.equal(isGrepRgCommand("rg --help"), false);
       }),
@@ -318,9 +329,9 @@ describe("isGrepRgCommand 的引号隔离性质", () => {
 });
 
 describe("hasExternalTarget 的目标性质", () => {
-  it("根外的显式操作数判外部；同一串作为重定向位置或取值旗标的值都不判", () => {
-    fc.assert(
-      fc.property(absolutePathArb, externalPathArb, (root, external) => {
+  it("根外的显式操作数判外部；同一串作为重定向位置或取值旗标的值都不判", async () => {
+    await fcAssert(
+      fcProperty(absolutePathArb, externalPathArb, (root, external) => {
         const quoted = shq(external);
         assert.equal(hasExternalTarget(root, `rg foo ${quoted}`, zh), true);
         assert.equal(hasExternalTarget(root, `rg foo > ${quoted}`, zh), false);
@@ -329,9 +340,9 @@ describe("hasExternalTarget 的目标性质", () => {
     );
   });
 
-  it("根内目标不判外部", () => {
-    fc.assert(
-      fc.property(rootSegmentsArb, tailSegmentsArb, (rootSegments, extraSegments) => {
+  it("根内目标不判外部", async () => {
+    await fcAssert(
+      fcProperty(rootSegmentsArb, tailSegmentsArb, (rootSegments, extraSegments) => {
         const root = `/${rootSegments.join("/")}`;
         const inside = `${root}/${extraSegments.join("/")}`;
         assert.equal(hasExternalTarget(root, `rg foo ${shq(inside)}`, zh), false);

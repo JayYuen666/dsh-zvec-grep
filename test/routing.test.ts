@@ -11,6 +11,7 @@ import {
   zgGuard,
   findIndexRoot,
   searchFirstGuard,
+  searchFirstProbesIndex,
   MAX_PARENT_WALK,
   rootSessionKeyOf,
   sessionKeyOf,
@@ -77,6 +78,9 @@ describe("ROUTING 常量", () => {
     assert.ok(zhMessages.routingText.includes("zg_search"));
     assert.ok(zhMessages.routingText.includes("grep"));
     assert.ok(zhMessages.routingText.includes("zg_index"));
+    assert.ok(zhMessages.routingText.includes("zg_callers"));
+    assert.ok(zhMessages.routingText.includes("zg_callees"));
+    assert.ok(zhMessages.routingText.includes("图索引"));
     assert.ok(zhMessages.routingText.includes("confirm"));
     // search-first 规则：已建索引工作区先 zg_search 再 grep/rg（硬门禁提示）
     assert.ok(zhMessages.routingText.includes(EXPECTED_INDEX_DIR));
@@ -89,6 +93,9 @@ describe("ROUTING 常量", () => {
       "zg_search",
       "zg_index",
       "zg_status",
+      "zg_callers",
+      "zg_callees",
+      "graph support is disabled",
       "grep",
       "confirm",
       EXPECTED_INDEX_DIR,
@@ -99,9 +106,9 @@ describe("ROUTING 常量", () => {
     assert.doesNotMatch(en, CJK_RESIDUE, "en 版不得残留中文（含中文标点与全角形式字符）");
   });
 
-  // 「恰好三工具」这一钉原来在本文件（直接摊开 lib 的 ZG_TOOLS 常量比一遍）。常量已不外露
+  // 「恰好五工具」这一钉原来在本文件（直接摊开 lib 的 ZG_TOOLS 常量比一遍）。常量已不外露
   // ——guard 侧的名单自己给自己作证，改名只会让两边一起红。注册名由 test/host.test.ts 的
-  // 「注册 3 个工具」用例从 ctx 的注册轨迹上钉，那才是模型真正拿得到的东西。
+  // 「注册 5 个工具」用例从 ctx 的注册轨迹上钉，那才是模型真正拿得到的东西。
 });
 
 describe("zgGuard", () => {
@@ -157,6 +164,36 @@ describe("zgGuard", () => {
     assert.equal(zgGuard({ name: "zg_status", arguments: { root: "/ws" } }, zhMessages), undefined);
     const reason = zgGuard({ name: "zg_status", arguments: { root: "/a\u0000b" } }, zhMessages);
     assert.equal(reason?.includes("NUL"), true);
+  });
+
+  it("zg_callers / zg_callees 走同一套 root 判据（缺 root/相对路径拒绝，会话工作区兜底）", () => {
+    for (const name of ["zg_callers", "zg_callees"]) {
+      assert.equal(
+        zgGuard({ name, arguments: { symbol: "foo" } }, zhMessages)?.includes("root"),
+        true,
+      );
+      assert.equal(
+        zgGuard({ name, arguments: { root: "ws", symbol: "foo" } }, zhMessages)?.includes(
+          "绝对路径",
+        ),
+        true,
+      );
+      assert.equal(
+        zgGuard({ name, arguments: { root: "/ws", symbol: "foo" } }, zhMessages),
+        undefined,
+      );
+      assert.equal(
+        zgGuard(
+          {
+            name,
+            arguments: { symbol: "foo" },
+            agent: { session: { header: { cwd: "/sess" } } },
+          },
+          zhMessages,
+        ),
+        undefined,
+      );
+    }
   });
 });
 
@@ -908,7 +945,7 @@ describe("searchFirstGuard", () => {
 /** 一条会话表：`id -> 它的父会话 id`（无父则查不到），`origins` 给出该跳的 origin。 */
 function table(
   links: Record<string, string>,
-  origins: Record<string, "subagent" | "side"> = {},
+  origins: Record<string, "subagent" | "side" | "rewind"> = {},
 ): (id: string) => { parentSession?: unknown; origin?: unknown } {
   return (id: string) => {
     const parent = links[id];
@@ -928,9 +965,12 @@ function table(
 function at(
   id: string,
   parent?: string,
-  origin: "subagent" | "side" | "ordinary" = parent === undefined ? "ordinary" : "subagent",
+  origin: "subagent" | "side" | "rewind" | "ordinary" = parent === undefined
+    ? "ordinary"
+    : "subagent",
 ): GuardExecution {
-  const header: { parentSession?: string; origin?: "subagent" | "side" | "ordinary" } = {};
+  const header: { parentSession?: string; origin?: "subagent" | "side" | "rewind" | "ordinary" } =
+    {};
   if (parent !== undefined) {
     header.parentSession = parent;
   }
@@ -991,9 +1031,13 @@ describe("rootSessionKeyOf（子代理与主代理共享一份配额）", () => 
     );
   });
 
-  it("side 与普通 fork 使用自身键：parentSession 只是来源", () => {
-    const lookup = table({ side: "main", fork: "main" }, { side: "side" });
+  it("side / rewind 与普通 fork 使用自身键：parentSession 只是来源", () => {
+    const lookup = table(
+      { side: "main", fork: "main", rewind: "main" },
+      { side: "side", rewind: "rewind" },
+    );
     assert.equal(rootSessionKeyOf(at("side", "main", "side"), lookup), "side");
+    assert.equal(rootSessionKeyOf(at("rewind", "main", "rewind"), lookup), "rewind");
     assert.equal(rootSessionKeyOf(at("fork", "main", "ordinary"), lookup), "fork");
   });
 
@@ -1110,5 +1154,62 @@ describe("unlockActive", () => {
     const noCtx = execution(undefined);
     assert.equal(sessionWorkingDirectory(noCtx), CREATED_AT);
     assert.equal(sessionWorkingDirectory({}), undefined);
+  });
+});
+
+const probeExecOf = (name: string, args: Record<string, unknown>, cwd = "/ws"): GuardExecution => ({
+  name,
+  arguments: args,
+  agent: { session: { header: { cwd } } },
+});
+
+describe("searchFirstProbesIndex（pre-execute 版本预热判据）", () => {
+  it("门禁关闭、缺工作区或步骤未准入 zg_search 时不需要探测", () => {
+    assert.equal(searchFirstProbesIndex(probeExecOf("grep", { path: "/ws" }), false), false);
+    assert.equal(
+      searchFirstProbesIndex(
+        { name: "grep", arguments: {}, agent: { session: { header: {} } } },
+        true,
+      ),
+      false,
+    );
+    assert.equal(
+      searchFirstProbesIndex({ ...probeExecOf("grep", {}), toolStep: toolStepWith("read") }, true),
+      false,
+    );
+  });
+
+  it("grep 与命令含 grep/rg 的 shell 调用需要探测，其余工具/命令不需要", () => {
+    assert.equal(searchFirstProbesIndex(probeExecOf("grep", { path: "/ws" }), true), true);
+    assert.equal(
+      searchFirstProbesIndex(
+        { ...probeExecOf("grep", {}), toolStep: toolStepWith("zg_search") },
+        true,
+      ),
+      true,
+    );
+    assert.equal(searchFirstProbesIndex(probeExecOf("read", { path: "/ws" }), true), false);
+    assert.equal(
+      searchFirstProbesIndex(probeExecOf("bash", { command: "grep -rn x ." }), true),
+      true,
+    );
+    assert.equal(searchFirstProbesIndex(probeExecOf("bash", { command: "ls -la" }), true), false);
+    assert.equal(searchFirstProbesIndex(probeExecOf("bash", { command: 42 }), true), false);
+    assert.equal(
+      searchFirstProbesIndex(
+        { name: "bash", agent: { session: { header: { cwd: "/ws" } } } },
+        true,
+      ),
+      false,
+    );
+    assert.equal(
+      searchFirstProbesIndex(
+        probeExecOf("pwsh", { command: "rg x" }, String.raw`C:\ws`),
+        true,
+        "win32",
+      ),
+      true,
+    );
+    assert.equal(searchFirstProbesIndex(probeExecOf("pwsh", { command: "ls" }), true), false);
   });
 });

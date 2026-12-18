@@ -115,16 +115,18 @@ describe("两语字典同源", () => {
 });
 
 describe("root 参数描述与实际放行范围一致", () => {
-  // 三个工具走同一个 rootOf()，放行路径是同三条：会话工作区本身、其上级/下级、
+  // 四个工具走同一个 rootOf()，放行路径是同三条：会话工作区本身、其上级/下级、
   // 本会话已登记过的工作区。描述少写一条，模型就会以为某条合法路径被拒而绕路。
-  it("zh 三个 root 描述逐字相同", () => {
+  it("zh 四个 root 描述逐字相同", () => {
     assert.equal(MESSAGES.zh.rootStatusDescription, MESSAGES.zh.rootSearchDescription);
     assert.equal(MESSAGES.zh.rootIndexDescription, MESSAGES.zh.rootSearchDescription);
+    assert.equal(MESSAGES.zh.rootRelationshipDescription, MESSAGES.zh.rootSearchDescription);
   });
 
-  it("en 三个 root 描述逐字相同", () => {
+  it("en 四个 root 描述逐字相同", () => {
     assert.equal(MESSAGES.en.rootStatusDescription, MESSAGES.en.rootSearchDescription);
     assert.equal(MESSAGES.en.rootIndexDescription, MESSAGES.en.rootSearchDescription);
+    assert.equal(MESSAGES.en.rootRelationshipDescription, MESSAGES.en.rootSearchDescription);
   });
 
   it("三条放行路径在两语文案里都点名了", () => {
@@ -139,6 +141,34 @@ describe("root 参数描述与实际放行范围一致", () => {
     assert.match(en, /the workspace itself/iu, "en 缺 the workspace itself 这条");
     assert.match(en, /parents or children/iu, "en 缺 parents or children 这条");
     assert.match(en, /already registered/iu, "en 缺 already registered 这条");
+  });
+});
+
+describe("0.3.1 关系查询与图索引文案", () => {
+  it("zh / en 都给出图索引门槛、空结果不确定与配额不进账", () => {
+    for (const [lang, dict] of Object.entries(MESSAGES)) {
+      const label = lang;
+      for (const key of ["callersToolDescription", "calleesToolDescription"] as const) {
+        assert.match(dict[key], /graph support is disabled/u, `${label}.${key}`);
+        assert.match(dict[key], /zg_index\(graph=true, rebuild=true\)/u, `${label}.${key}`);
+        assert.match(dict[key], /空结果不证明|Empty results do not prove/u, `${label}.${key}`);
+        assert.match(dict[key], /grep\/rg quota|grep\/rg 配额/u, `${label}.${key}`);
+      }
+      assert.match(dict.graphDescription, /true 开启|true enables/u, `${label}.graphDescription`);
+      assert.match(
+        dict.graphDescription,
+        /false 关闭|false disables/u,
+        `${label}.graphDescription`,
+      );
+      assert.match(dict.graphDescription, /rebuild=true/u, `${label}.graphDescription`);
+      assert.match(dict.symbolRequired, /symbol/u, `${label}.symbolRequired`);
+      assert.match(dict.symbolDescription, /256/u, `${label}.symbolDescription`);
+      assert.match(
+        dict.relationshipLimitDescription,
+        /20/u,
+        `${label}.relationshipLimitDescription`,
+      );
+    }
   });
 });
 
@@ -205,5 +235,18 @@ describe("hitSummary（0.3.0：组计数维度已消失，只剩去重位置）"
       assert.match(MESSAGES[name].hitSummary, /\{limit\}/u, `${name} 缺 {limit}`);
       assert.match(MESSAGES[name].hitSummary, /\{truncated\}/u, `${name} 缺 {truncated}`);
     }
+  });
+});
+
+describe("indexToolDescription 与远程 embedding 门控一致", () => {
+  it("两语都说明远程 qwen / http/<名称> 仅在 allowRemoteEmbedding 打开后可选", () => {
+    assert.match(MESSAGES.zh.indexToolDescription, /allowRemoteEmbedding/u);
+    assert.match(MESSAGES.zh.indexToolDescription, /qwen\/\*/u);
+    assert.match(MESSAGES.zh.indexToolDescription, /http\/<名称>/u);
+    assert.doesNotMatch(MESSAGES.zh.indexToolDescription, /只接受本地候选清单内的模型/u);
+    assert.match(MESSAGES.en.indexToolDescription, /allowRemoteEmbedding/u);
+    assert.match(MESSAGES.en.indexToolDescription, /qwen\/\*/u);
+    assert.match(MESSAGES.en.indexToolDescription, /http\/<name>/u);
+    assert.doesNotMatch(MESSAGES.en.indexToolDescription, /only models in the local catalog/iu);
   });
 });

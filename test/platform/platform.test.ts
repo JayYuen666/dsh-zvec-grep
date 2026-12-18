@@ -18,7 +18,10 @@ import { shq } from "../../lib/argv-guard.ts";
 const { zh } = MESSAGES;
 
 const comparablePathSource = (): string => {
-  const source = readFileSync(path.resolve(import.meta.dirname, "../../host.ts"), "utf8");
+  const source = readFileSync(
+    path.resolve(import.meta.dirname, "../../lib/workspace-storage.ts"),
+    "utf8",
+  );
   return source.slice(
     source.indexOf("function comparablePath"),
     source.indexOf("SUPPORTED_MANIFEST_VERSION"),

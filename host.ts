@@ -8,13 +8,16 @@
 //      0.1.7 起设置命名空间
 //      是**隐式**的——宿主按 profile 条目 id（`zvec-grep`，见 cordis.patch.yml）把标了
 //      `.volatile()` 的字段投影成设置表单，插件侧不再注册。
-//   2. 注册 3 个模型工具：zg_search / zg_index / zg_status。检索（索引通道）按部署的
+//   2. 注册 5 个模型工具：zg_search / zg_index / zg_status / zg_callers / zg_callees。
+//      检索（索引通道）按部署的
 //      transport 档选传输：auto = daemon 就绪走 MCP（HTTP 直调守护进程，见
 //      lib/daemon-client.ts）、缺席落回 CLI；cli = 恒 CLI spawn；mcp = 恒 MCP、daemon 缺席
 //      由插件拉起。CLI spawn 的 --mode 取部署值 clientMode（缺省 auto：守护进程就绪走
 //      server、缺席由 zg 静默落回 direct），故本包另按 TTL 缓存一次对 daemonUrl 的
 //      MCP initialize HTTP 握手结果，把这一档显式化并统一处理 refresh=background（见
-//      createZgServerGate 与 backgroundSupportFor）。
+//      createZgServerGate 与 backgroundSupportFor）。关系查询工具（zg_callers / zg_callees）
+//      恒走 CLI 通道：`zg --callers/--callees` 自带 `--mode`，部署的 clientMode 决定它经
+//      daemon 还是直连执行，且同样等待同根重建落定后重试；成功不发放 grep/rg 配额。
 //   3. 注册 systemPrompt 硬规则段（routing，order 1550）+ tools.guard 安全兜底
 //      + search-first 门禁（工作区已建索引时 grep/rg 前必须先 zg_search，
 //      每次成功 zg_search 发放配额：grepBudgetPerSearch 次 / unlockWindowMin 分钟）。
@@ -23,7 +26,7 @@
 //
 // 安全要点：
 //   - 所有用户可控字符串经 lib/cli.ts 的 shq() 单引号转义；root 走 workdir 字段
-//     （query）或转义后的位置参数（index/status），绝不裸拼进命令。
+//     （query）或转义后的位置参数（index/status/callers/callees），绝不裸拼进命令。
 //   - zg_index 被 guard 强制要求 confirm=true，防止模型静默建/删索引。
 //   - 工具入参在 lib/cli.ts 里逐项严格取值（harness 不校验 parameters，见该文件头）。
 //   - 「工作区重建」是**动作**：root 必须落在「本 daemon 实际观测到的会话工作区」白名单内，
@@ -61,9 +64,8 @@
 
 import Schema from "@deepseek-ai/schemastery";
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import path from "node:path";
 import type { Context, Fiber, Volatile } from "@deepseek-ai/cordis";
 // 官方工具契约（@deepseek-ai/dsh-tools 根模块 = lib/types/index.d.ts）：注册的工具定义、
 // guard 谓词、工具体收到的执行上下文、输出 schema 一律绑它，不再本地镜像。
@@ -98,6 +100,7 @@ import {
   buildSearchCommand,
   buildIndexCommand,
   buildStatusCommand,
+  buildRelationshipCommand,
   boolOf,
   resolveRoot,
   resolveLimit,
@@ -112,6 +115,8 @@ import type {
   BackgroundSupport,
   ClientMode,
   IndexArgs,
+  RelationshipArgs,
+  RelationshipKind,
   SearchArgs,
   SearchChannel,
 } from "./lib/cli.ts";
@@ -121,21 +126,27 @@ import {
   ROUTING_ORDER,
   zgGuard,
   searchFirstGuard,
+  searchFirstProbesIndex,
   findIndexRoot,
   rootSessionKeyOf,
   isZgToolName,
   sessionWorkingDirectory as liveSessionCwd,
   DEFAULT_GREP_BUDGET,
   DEFAULT_UNLOCK_WINDOW_MIN,
-  INDEX_DIR_NAME,
-  WORKSPACE_MANIFEST_FILE,
 } from "./lib/routing.ts";
 import type { GuardExecution } from "./lib/routing.ts";
 // 判据层（解锁额度的形状与 root 归一化）定义在 lib/search-predicates.ts：宿主既按索引根建
 // 解锁表的键，也持有额度记录，取的都是判据侧而不是门禁编排侧。
 import { normalizeRoot, pathsRelated } from "./lib/search-predicates.ts";
 import type { SearchUnlock } from "./lib/search-predicates.ts";
-import { runtimePlatform, stripTrailingSeparators } from "./lib/platform.ts";
+import {
+  pathFilterParameter,
+  relationshipToolParameters,
+  symbolTitleOf,
+} from "./lib/relationship-tools.ts";
+import { runtimePlatform } from "./lib/platform.ts";
+import { createVersionedIndexProbe, evictAged, touch } from "./lib/cache-eviction.ts";
+import { comparablePath, indexProbeOf } from "./lib/workspace-storage.ts";
 import type { PathPlatform } from "./lib/platform.ts";
 // 活跃重建的统一状态源：占位互斥、作业 id 补写时机、等待者唤醒都在这一层。
 import { createRebuildRegistry } from "./lib/rebuild-state.ts";
@@ -150,8 +161,20 @@ import { classifyConcurrentFailure, DaemonCallFailureError } from "./lib/zg-erro
 import { ZG_TOOL_ERROR_CODES, ZgToolError } from "./lib/zg-tool-error.ts";
 // zg CLI 的版本下限：命令形态与旗标名是照某个版本写的，装了太老的 zg 会在命令构造前
 // 被拦下并给出指引。判据与取舍见 lib/zg-version.ts 的头注释。
-import { MINIMUM_ZG_VERSION, formatZgVersion, tooOldZgVersion } from "./lib/zg-version.ts";
+import {
+  MINIMUM_ZG_VERSION,
+  formatZgVersion,
+  isBelowMinimumZgVersion,
+  minimumIndexVersion,
+  parseZgVersion,
+} from "./lib/zg-version.ts";
 import type { ZgVersion } from "./lib/zg-version.ts";
+import {
+  NO_ZG_CAPABILITIES,
+  parseZgIndexHelp,
+  requestedIndexOptions,
+} from "./lib/zg-capabilities.ts";
+import type { ZgCapabilities } from "./lib/zg-capabilities.ts";
 import { MESSAGES, fill } from "./lib/messages.ts";
 import { registerRoutingSkill } from "./lib/skill.ts";
 import type { ZvecGrepMessages } from "./lib/messages.ts";
@@ -198,6 +221,19 @@ import {
 import { createDaemonClient } from "./lib/daemon-client.ts";
 import type { DaemonClient } from "./lib/daemon-client.ts";
 import { daemonSearchArgs } from "./lib/daemon-args.ts";
+
+export {
+  createIndexProbeCache,
+  INDEX_PROBE_CACHE_MAX,
+  INDEX_PROBE_TTL_MS,
+} from "./lib/cache-eviction.ts";
+export {
+  comparablePath,
+  indexProbeOf,
+  parseWorkspaceStorageConfig,
+  readWorkspaceStorageConfig,
+  workspaceStorageDirOf,
+} from "./lib/workspace-storage.ts";
 
 // 设置命名空间不再由本包声明：0.1.7 隐式注册取 profile 条目 id（`zvec-grep`，
 // 见 cordis.patch.yml 的 `- id:`），与本包卡片用的 namespace 同一个串。
@@ -731,8 +767,17 @@ const ZG_VERSION_PROBE_TIMEOUT_MS = 10_000;
  * 只有一个：把「确知太老」拦下来。拿「没读懂」去拦用户是在制造新故障。
  */
 interface ZgVersionGate {
+  /**
+   * 预热版本探测（带 TTL 缓存；探测失败不抛错）。供异步入口在同步 guard 之前调用，
+   * 让依赖版本门槛的索引探测拿到已知版本，而不是退回「版本未知」口径。
+   */
+  prime: () => Promise<void>;
   /** 够新或未知即正常返回；确知太老则抛带版本号与指引的错。 */
   ensure: (messages: ZvecGrepMessages) => Promise<void>;
+  /** 最近一次探测到的版本（未探测或探测失败时为 undefined）。 */
+  version: () => ZgVersion | undefined;
+  /** 当前 zg 的索引参数能力表（探测失败或未安装时为全 false）。 */
+  indexCapabilities: () => Promise<ZgCapabilities>;
 }
 
 /** 版本过低的文案：回显实际版本与下限值，并给出唯一的出路（升级 zvec-grep）。 */
@@ -775,7 +820,36 @@ async function probeZgVersion(
   } catch {
     return undefined as ZgVersion | undefined;
   }
-  return stdout === undefined ? undefined : tooOldZgVersion(stdout);
+  return stdout === undefined ? undefined : parseZgVersion(stdout);
+}
+
+/**
+ * 探测 `zg --help index` 并解析索引参数能力表；失败（非零退出、超时、spawn 失败）
+ * 交回 undefined 让调用方决定是否缓存。
+ */
+async function probeZgIndexHelp(
+  host: HostCtx,
+  config: Config,
+  tokenOf: () => string | undefined,
+): Promise<ZgCapabilities | undefined> {
+  try {
+    const token = tokenOf();
+    const env = zgEnv(config, token === undefined ? undefined : { ZVEC_GREP_SERVER_TOKEN: token });
+    const spec = host.shell.resolve({
+      command: "zg --help index",
+      workdir: tmpdir(),
+      timeoutMs: ZG_VERSION_PROBE_TIMEOUT_MS,
+      stdoutMaxBytes: config.stdoutMaxBytes,
+      ...(env ? { env } : {}),
+    });
+    const execution = await host.shell.execute(spec);
+    const result = await execution.result();
+    return result.exitCode === 0
+      ? parseZgIndexHelp(result.stdout.text)
+      : (undefined as ZgCapabilities | undefined);
+  } catch {
+    return undefined as ZgCapabilities | undefined;
+  }
 }
 
 /**
@@ -790,22 +864,44 @@ function createZgVersionGate(
   tokenOf: () => string | undefined,
 ): ZgVersionGate {
   let cachedAt = 0;
-  let cachedTooOld: ZgVersion | undefined;
+  let cachedVersion: ZgVersion | undefined;
+  let probing: Promise<void> | undefined;
+  let cachedCapabilitiesAt = 0;
+  let cachedCapabilities: ZgCapabilities | undefined;
+  const prime = async (): Promise<void> => {
+    if (Date.now() - cachedAt < ZG_VERSION_TTL_MS) {
+      return;
+    }
+    probing ??= (async () => {
+      cachedVersion = await probeZgVersion(host, config, tokenOf);
+      cachedAt = Date.now();
+      probing = undefined;
+    })();
+    await probing;
+  };
   return {
+    prime,
     async ensure(messages: ZvecGrepMessages): Promise<void> {
+      await prime();
+      if (cachedVersion !== undefined && isBelowMinimumZgVersion(cachedVersion)) {
+        throw tooOldZgError(cachedVersion, messages);
+      }
+    },
+    version(): ZgVersion | undefined {
+      return cachedVersion;
+    },
+    async indexCapabilities(): Promise<ZgCapabilities> {
       const now = Date.now();
-      if (now - cachedAt < ZG_VERSION_TTL_MS) {
-        if (cachedTooOld !== undefined) {
-          throw tooOldZgError(cachedTooOld, messages);
-        }
-        return;
+      if (now - cachedCapabilitiesAt < ZG_VERSION_TTL_MS && cachedCapabilities !== undefined) {
+        return cachedCapabilities;
       }
-      const probe = await probeZgVersion(host, config, tokenOf);
-      cachedAt = now;
-      cachedTooOld = probe;
-      if (probe !== undefined) {
-        throw tooOldZgError(probe, messages);
+      const probed = await probeZgIndexHelp(host, config, tokenOf);
+      if (probed === undefined) {
+        return NO_ZG_CAPABILITIES;
       }
+      cachedCapabilities = probed;
+      cachedCapabilitiesAt = now;
+      return probed;
     },
   };
 }
@@ -1417,119 +1513,6 @@ function readEnforceSearchFirst(config: Config): boolean {
   return config.enforceSearchFirst.get() ?? true;
 }
 
-/** win32 比较键：剥扩展长度前缀、统一 `\`、去尾分隔符并转小写（NTFS 大小写不敏感）。 */
-function comparableWin32Path(root: string): string {
-  let extended = root;
-  if (root.startsWith("\\\\?\\UNC\\")) {
-    extended = `\\\\${root.slice("\\\\?\\UNC\\".length)}`;
-  } else if (root.startsWith("\\\\?\\")) {
-    extended = root.slice(4);
-  }
-  return stripTrailingSeparators(extended.replaceAll("/", "\\")).toLowerCase();
-}
-
-/**
- * 归一路径的跨平台可比形式：
- *   - win32：统一 `\`、剥扩展长度前缀、去尾分隔符并转小写（NTFS 大小写不敏感）；
- *   - darwin：剥掉 `/private` 解析前缀（`/tmp` ⇄ `/private/tmp`）；
- *   - 其余原样。
- *
- * 剥 `/private` **只在 darwin 上成立**：darwin 的 `/private` 是 `/tmp` 等目录的 realpath
- * 前缀，两种拼写指同一目录；Linux 上 `/private/xxx` 是一个与 `/xxx` 无关的真实目录，
- * 无差别剥除会把两棵不同的树判成同一棵（manifest 覆盖判据随之错配）。win32 的
- * 大小写折叠同理必须门控在 win32 上：POSIX 文件名大小写敏感。
- *
- * `platform` 供测试注入：分支覆盖不依赖测试机自己的操作系统。导出只为可测。
- */
-export function comparablePath(root: string, platform: string = process.platform): string {
-  if (platform === "win32") {
-    return comparableWin32Path(root);
-  }
-  return platform === "darwin" && root.startsWith("/private/")
-    ? root.slice("/private".length)
-    : root;
-}
-
-/** 认的索引版本：与上游 0.3.0 的 `indexVersion` 同值（实测 manifest 现量）。 */
-/**
- * 本包认得的最低索引版本（0.3.0 的 manifest 实测现量 2）。
- *
- * 判据是**下限**不是等号：插件不直接读索引，能不能读它由安装的那枚 zg 决定，而版本门
- * （lib/zg-version.ts）已保证 zg >= 0.3.0。上游未发布的 HEAD 已把
- * `CURRENT_INDEX_VERSION` 抬到 3——继续用等号会让新 zg 写出的索引被静默判成「无索引」，
- * 门禁随之关闭、检索静默改走穷举通道，没有任何报错。低于 2 的旧形状（含 0.2.x 的
- * `manifestVersion: 1`）仍判「无索引」。
- */
-const MINIMUM_INDEX_VERSION = 2;
-
-/**
- * 索引清单是否**真的**覆盖这个工作区。
- *
- * 只判「文件在不在」是不够的，两种实况都会把它判成有索引而实际检索必然失败：
- *   - 文件在，但内容不是一份清单（半截写入、被别的东西占了同名文件）——解析失败即不算。
- *   - 清单在，但索引的根路径不覆盖这个目录（例如指向另一个盘符/被改写过的路径）——此时
- *     在这个目录里检索会报「索引不可用」，而门禁却按「已建索引」拦着 grep/rg。
- *   - 清单的版本低于本包认的下限——0.3.0 的 manifest 用 `indexVersion`；0.2.x 的
- *     `manifestVersion: 1` 旧形状判成「无索引」。
- *
- * 认的结构只有真正用到的两处：`indexVersion` 是不小于下限的整数（当前实测 2；更高版本
- * 由同一枚/更新的 zg 读写，插件不做上界断言），`sourceRoot.recordedPath` 非空。刻意不校验
- * scan/embedding 等字段——那些变了索引照样能用，判成「无索引」反而是错的。
- *
- * 覆盖判据是「归一后相等」。实测 macOS 上 0.3.0 的 `recordedPath` 写的是**解析过**的路径
- * （`/private/tmp/x`），会话 cwd 通常是未解析那一支；但调用方完全可能交来任一形式，
- * 故两边都再剥一次 `/private` 前缀再比。
- */
-function manifestCoversRoot(manifestPath: string, dir: string, platform: PathPlatform): boolean {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(readFileSync(manifestPath, "utf8"));
-  } catch {
-    // 读不到 / 不是 JSON：当作没有索引，绝不因为一个坏文件把门禁关死。
-    return false;
-  }
-  if (!isRecord(parsed)) {
-    return false;
-  }
-  const version = parsed["indexVersion"];
-  if (
-    typeof version !== "number" ||
-    !Number.isSafeInteger(version) ||
-    version < MINIMUM_INDEX_VERSION
-  ) {
-    return false;
-  }
-  const { sourceRoot } = parsed;
-  if (!isRecord(sourceRoot)) {
-    return false;
-  }
-  const recorded = sourceRoot["recordedPath"];
-  return (
-    typeof recorded === "string" &&
-    recorded.length > 0 &&
-    comparablePath(normalizeRoot(recorded, platform), process.platform) ===
-      comparablePath(normalizeRoot(dir, platform), process.platform)
-  );
-}
-
-/** zg 索引库存在性探测（search-first 门禁与 zg_search 登记共用）。
- *  必须连 workspace manifest 一起看：`<dir>/.zvec-grep/` 这个名字被 zg 自己的**全局
- *  home** 征用（`ZVEC_GREP_HOME ?? ~/.zvec-grep`，装的是 config.json / locks / models），
- *  只判目录存在的话，一个从没建过索引的工作区会因祖先目录撞名而被当成「已建索引」——
- *  门禁随即在没有任何索引可搜的情况下拦下 grep/rg，而 zg_search 也答不出任何东西。
- *  manifest 是上游写索引时落的那一份（`writeWorkspaceManifest`），只有它在场，
- *  才说明这个工作区真的建过索引。 */
-function indexProbeOf(dir: string, platform: PathPlatform = "posix"): boolean {
-  // path.join 是 OS 原生的：宿主传入的 dir 与当前进程同一平台，平台档位只影响后续
-  // manifest 覆盖判据的归一，不需要在这里再分一次分隔符。
-  const base = path.join(dir, INDEX_DIR_NAME);
-  const manifestPath = path.join(base, WORKSPACE_MANIFEST_FILE);
-  if (!existsSync(base) || !existsSync(manifestPath)) {
-    return false;
-  }
-  return manifestCoversRoot(manifestPath, dir, platform);
-}
-
 // ── 工具注册辅助 ───────────────────────────────────────────────────────────
 
 /** 该问一句时递给文案的两条路径（会话工作区在这里必然存在，故不留 `undefined` 分支）。 */
@@ -1539,7 +1522,7 @@ interface RootQuestion {
 }
 
 /**
- * root 判据的两种结局。**三位工具与 pre-execute 的确认闸共用这一条判据**，
+ * root 判据的两种结局。**五枚工具与 pre-execute 的确认闸共用这一条判据**，
  * 于是「guard/execute 说两遍」与「问了一次注定被拒的调用」都没有立足处。
  *  - `allowed: false`：一律拒（没有会话工作区可作参照、解析不了、目录不存在、
  *    既未登记又与会话工作区无关）。
@@ -1589,7 +1572,7 @@ function judgeRoot(
   };
 }
 
-/** 工具入参的 root：过 root 判据，放行后登记进白名单（一处三工具共用）。 */
+/** 工具入参的 root：过 root 判据，放行后登记进白名单（一处五工具共用）。 */
 function rootOf(
   args: Record<string, unknown>,
   exec: ToolExec,
@@ -1607,7 +1590,7 @@ function rootOf(
   return decision.root;
 }
 
-/** 三工具共用的注册规格（对象化：文案要在每次 execute 现取，位置参数已近上限）。
+/** 五工具共用的注册规格（对象化：文案要在每次 execute 现取，位置参数已近上限）。
  *  name/description/parameters 三位直接从官方 `ToolDefinition`（继承 ToolSchema）取：宿主
  *  改字段名或换类型时这里先编译失败。description 是**注册当时**的工具描述——语言在 apply
  *  定下，与 parameters 同生死。`run` 不是宿主契约，是本包的内部形状。 */
@@ -1620,7 +1603,7 @@ interface ToolSpec extends Pick<ToolDefinition, "name" | "description" | "parame
    * 宿主只认**恰好 `true`**：未声明、返回非布尔、抛错一律按 `exclusive` 串行
    * （`dsh-tools/lib/pipeline.js` 的 `executionMode`）。所以这里的取舍不是「能不能并行」
    * 的偏好，而是「并行会不会改变可观察结果」的判据：
-   *  - `zg_search` 只读索引与工作区文件（`--refresh wait` 的增量刷新是 zg 自己的进程内
+   *  - `zg_search`、`zg_callers`、`zg_callees` 只读索引与工作区文件（`--refresh wait` 的增量刷新是 zg 自己的进程内
    *    事务，两次调用各自排队，不是本插件的共享状态）⇒ 并行安全。
    *  - `zg_status` 只读退出码与自述版本，无副作用 ⇒ 并行安全。
    *  - `zg_index` 会**真删真建** `.zvec-grep/`（drop / rebuild），而本包还为它维护了
@@ -1650,7 +1633,7 @@ interface ToolSpec extends Pick<ToolDefinition, "name" | "description" | "parame
   /**
    * 调用态卡片（rc.2 的 `ToolDefinition.presentCall`）。
    *
-   * 不声明就落到宿主的默认卡片：标题是工具名、没有任何类别图标，三个工具在
+   * 不声明就落到宿主的默认卡片：标题是工具名、没有任何类别图标，五个工具在
    * 时间线上长得一模一样。这里只填参数里**已经有的**信息（检索词、root、动作），
    * 不做任何执行期投影——`presentResult` 那一步需要结构化值，而本包的工具结果
    * 是纯文本（`{ text }`），从文本反推命中列表会造出与模型可见面不一致的卡片。
@@ -1910,115 +1893,6 @@ interface LedgerEntry {
 }
 
 /**
- * 淘汰一张常驻表：先按**有效期**丢过期项，再按**最近使用**丢最老项到不超过上限。
- *
- * 为什么不是纯插入序（原 `trimMapTo`）：`Map` 的插入序在 `delete` 后重排，故「插入序淘汰」
- * 实际是「最早插入且此后没被重新插入的先走」——一张每轮都被 `set` 命中的表（解锁额度就是，
- * 每次成功检索都重置同一批键）永远淘汰不掉真正冷掉的项，而一条很久没被碰过的键会一直占位。
- * 改成：命中即触摸（`delete` + `set` 把键挪到队尾），淘汰从队首取。这样「最久没用过」
- * 才有确定含义。
- *
- * 有效期同样必要：一个只在半小时前出现过一次的工作区，到明天早就不该还占着白名单名额。
- * 两者都保留，故上界（内存有界）与语义（冷掉的先走）同时成立。
- *
- * @param map 目标表（就地改）
- * @param max 条数上限
- * @param expiresAt 取某条目的过期时刻；无则视为永不过期
- * @param now 当前时刻（epoch ms）
- */
-function evictAged<Key, Value>(
-  map: Map<Key, Value>,
-  max: number,
-  expiresAt: (value: Value) => number | undefined,
-  now: number,
-): void {
-  for (const [key, value] of map) {
-    const expiry = expiresAt(value);
-    if (expiry !== undefined && expiry <= now) {
-      map.delete(key);
-    }
-  }
-  // Map 的迭代序即插入序，队首就是最久没被触摸的那一个。
-  for (const key of map.keys()) {
-    if (map.size <= max) {
-      break;
-    }
-    map.delete(key);
-  }
-}
-
-/** 命中即触摸：把键挪到队尾，使「最近使用」在插入序上成立。 */
-function touch<Key, Value>(map: Map<Key, Value>, key: Key, value: Value): void {
-  map.delete(key);
-  map.set(key, value);
-}
-
-/** 索引探测缓存的条目：探测结果 + 探测时刻（epoch ms，TTL 与 LRU 触摸的判据）。 */
-interface IndexProbeEntry {
-  result: boolean;
-  probedAt: number;
-}
-
-/** 探测缓存的 TTL（ms）：负向条目（当时无索引）的陈旧上界，选型论证见下。 */
-export const INDEX_PROBE_TTL_MS = 60_000;
-/** 探测缓存容量（条）：guard 一次调用至多探 9 层祖先，32 条覆盖多工作区来回切换。 */
-export const INDEX_PROBE_CACHE_MAX = 32;
-
-/**
- * zg 索引库存在性探测的**按目录缓存**（P2：guard 每次工具调用里 findIndexRoot 最多
- * 向上探 9 层 existsSync，同一工作区的连续调用命中的是同一串祖先目录；zg_search 的
- * 解锁路径也要再走一遍同样的上溯）。
- *
- * 失效策略选**进程内 TTL（60s）**而不是会话内不过期：正向条目（有索引）在「索引目录
- * 运行期不会消失」的假设下永不陈旧，TTL 对它只是内存有界的双保险；真正需要 TTL 的是
- * **负向**条目——zg_index 是运行期动作，新索引落地后若永不过期，门禁要到进程重启才
- * 看得见它。60s 的负向陈旧只是「索引出现前的既有行为」（grep 不被拦）的短暂延续，
- * 方向安全，且与「建索引后立刻去搜」的真实节奏相比可忽略。
- *
- * 缓存是**纯性能优化**：只替 existsSync 的答案，不改 findIndexRoot 的走法——root 不
- * 存在（probe 恒 false）、走满 maxDepth、上溯到 / 等失败路径在相同探测结果下与原实现
- * 逐分支一致。命中即触摸（delete+set 挪到队尾），配合 trimMapTo 的插入序淘汰 ⇒ LRU。
- *
- * @param probe 目录探测（生产注入 indexProbeOf；测试注入计数桩）
- * @param now 时钟注入（默认 Date.now；测试用它推进过 TTL）
- * @param ttlMs 条目存活时长（默认 {@link INDEX_PROBE_TTL_MS}）
- * @param max 容量上限（默认 {@link INDEX_PROBE_CACHE_MAX}）
- * @returns 与 probe 同签名的缓存化探测函数
- */
-export function createIndexProbeCache(
-  probe: (dir: string) => boolean,
-  now: () => number = Date.now,
-  ttlMs: number = INDEX_PROBE_TTL_MS,
-  max: number = INDEX_PROBE_CACHE_MAX,
-): ((dir: string) => boolean) & { invalidate: (dir: string) => void } {
-  const cache = new Map<string, IndexProbeEntry>();
-  /** 显式失效通道：zg_index 的 drop / 重建成功会真删真建 `.zvec-grep/`，缓存的
-   *  `result: true` 若只等 TTL 过期，60 秒内门禁仍按「已建索引」拦 grep/rg，
-   *  findIndexRoot 也仍走索引通道（实际会以 WORKSPACE_INDEX_NOT_FOUND 失败）——
-   *  模型被卡在既搜不到也 grep 不了的窗口里。 */
-  const invalidate = (dir: string): void => {
-    cache.delete(dir);
-  };
-  const cached = (dir: string): boolean => {
-    const at = now();
-    const hit = cache.get(dir);
-    if (hit !== undefined && at - hit.probedAt < ttlMs) {
-      // 命中：答案照旧，顺手触摸到队尾（LRU）。
-      touch(cache, dir, hit);
-      return hit.result;
-    }
-    // 未命中或已过期：真探测一回并记录下来（过期条目先删再插，同样摸到队尾）。
-    const result = probe(dir);
-    cache.delete(dir);
-    cache.set(dir, { result, probedAt: at });
-    evictAged(cache, max, (entry) => entry.probedAt + ttlMs, at);
-    return result;
-  };
-  cached.invalidate = invalidate;
-  return cached;
-}
-
-/**
  * 工作区白名单：只认本 daemon 真实观测过的会话工作区（重建与 root 授权共用）。
  *
  * 条目记的是**最后一次被提到**的时刻，不是第一次：白名单的用途是「这棵树刚被用过」，
@@ -2193,7 +2067,7 @@ export function createUnlockLedger(
   };
 }
 
-/** apply 递给三位工具注册与 guard 的运行时依赖（闭包量对象化以避开 max-params）。 */
+/** apply 递给五枚工具注册与 guard 的运行时依赖（闭包量对象化以避开 max-params）。 */
 interface PluginRuntime {
   host: HostCtx;
   /** 路径与命令方言（apply 时按 process.platform 定一次；win32 = 盘符/UNC + pwsh）。 */
@@ -2212,12 +2086,12 @@ interface PluginRuntime {
    */
   rebuilds: RebuildRegistry;
   /**
-   * zg 版本下限：三条工具与卡片重建共用的同一份带 TTL 缓存。命令形态与旗标名是照
+   * zg 版本下限：五个工具与卡片重建共用的同一份带 TTL 缓存。命令形态与旗标名是照
    * MINIMUM_ZG_VERSION 写的，确知装的是更老的 zg 就在发命令前停住（见 lib/zg-version.ts）。
    */
   versionGate: ZgVersionGate;
   /**
-   * 守护进程（`zg --server`）就绪门槛：三条工具与卡片引导读取接口共用的同一份带 TTL 缓存。
+   * 守护进程（`zg --server`）就绪门槛：五个工具与卡片引导读取接口共用的同一份带 TTL 缓存。
    * `--mode auto` 在 daemon 缺席时静默落回 direct，而 `refresh=background`、索引增量刷新
    * 与常驻模型池只在 daemon 上存在——这档能力差不该由使用方自己从超时里猜，见 createZgServerGate。
    */
@@ -2267,24 +2141,6 @@ interface PluginRuntime {
 
 /** 工具参数的返回类型：从本包 ToolSpec 投影，不重述官方 JSON Schema 形状。 */
 type ToolParameters = ToolSpec["parameters"];
-
-/**
- * 路径过滤类参数的 JSON Schema：单个字符串或字符串数组。
- *
- * 用 `oneOf` 而不是更常见的 `anyOf`：宿主对工具参数执行的是一个**受限子集**，
- * `anyOf` 不在其中（实测 `assertSupportedJsonSchema` 报 `anyOf is not a supported
- * keyword`），`oneOf` 才被接受，且至少要两个分支。`description` 是标注、与 `oneOf` 并存
- * 不冲突（实测通过），所以描述不丢。
- *
- * 之所以要单值：上游 zg 对这几项的对外声明就是「字符串或字符串数组」的并集，模型照着
- * 那个习惯只给一个 glob 很正常；取值侧 lib/argv-guard.ts 的 singleOrList 两种都收。
- */
-function pathFilterParameter(description: string): JsonSchemaNode {
-  return {
-    oneOf: [{ type: "string" }, { type: "array", items: { type: "string" } }],
-    description,
-  };
-}
 
 /** 闭集枚举参数的 JSON Schema：取值与取值器共用同一份名单，不两处硬编码。 */
 function enumParameter(values: readonly string[], description: string): JsonSchemaNode {
@@ -2592,10 +2448,6 @@ async function runSearchTool(
   // SearchArgs 全字段 unknown，直接由 Record 以解构投影（不做 any 断言）。
   trackObservedRoot(ledger, exec);
   const resolvedRoot = rootOf(args, exec, messages, ledger, runtime.platform);
-  // 选检索通道：模型显式给 files 就走文件发现；显式给 rg 就照办；都没给则看这棵树有没有
-  // 索引——没有就改走穷举词法通道。判据用 findIndexRoot（向上找祖先）与 zg 自己的行为
-  // 一致：实测 zg 在索引根的子目录里同样能检索到，所以「根自身没索引」不能当判据。
-  const indexRoot = findIndexRoot(resolvedRoot, indexProbe, undefined, runtime.platform);
   // 这一位决定走哪条通道，故按严格取值读：`rg:"true"` 这类类型错若被当成「没给」，
   // 模型要的逐行字面匹配就会静默变成语义检索（或反过来）——答案形态与请求不符而退出码为 0，
   // 正是上面那条自动改道注脚要避免的静默错误答案。缺失（undefined/null）才是「没给」。
@@ -2604,6 +2456,13 @@ async function runSearchTool(
       ? undefined
       : boolOf(args["rg"], "rg", messages);
   const files = boolOf(args["files"], "files", messages);
+  // 版本下限先于索引探测：minimumIndexVersion 依赖当前 zg 版本，先 ensure 再 findIndexRoot
+  // 才能让 0.3.2+ 对 v2 残留索引判「无索引」，而不是在版本未探测时按旧下限把它当可查索引。
+  await runtime.versionGate.ensure(messages);
+  // 选检索通道：模型显式给 files 就走文件发现；显式给 rg 就照办；都没给则看这棵树有没有
+  // 索引——没有就改走穷举词法通道。判据用 findIndexRoot（向上找祖先）与 zg 自己的行为
+  // 一致：实测 zg 在索引根的子目录里同样能检索到，所以「根自身没索引」不能当判据。
+  const indexRoot = findIndexRoot(resolvedRoot, indexProbe, undefined, runtime.platform);
   const channel = pickChannel(files, explicit, indexRoot !== undefined);
   // 自动改道时**显式声明**：模型要的是语义检索，给它的是逐行字面匹配，这两件事的答案形态
   // 完全不同。不声明就成了 S1 认定的那类「静默错误答案」——退出码 0、命中数为零、模型
@@ -2622,8 +2481,6 @@ async function runSearchTool(
     platform: runtime.platform,
     ...(channel === "files" ? {} : { limit: args["limit"] ?? readDefaultLimit(config) }),
   };
-  // 版本下限先于命令构造（见 lib/zg-version.ts）：确知装的是更老的 zg 就停在这里。
-  await runtime.versionGate.ensure(messages);
   // 传输档判定（0.3.0 起）：只有索引通道可能走 MCP——穷举与文件发现上游恒 direct 语义，
   // daemon 的 MCP 面没有对应工具。
   let daemonFallbackNote: string | undefined;
@@ -2712,6 +2569,7 @@ function indexToolParameters(registered: ZvecGrepMessages): ToolParameters {
       confirm: { type: "boolean", description: registered.confirmDescription },
       embedding: { type: "string", description: registered.embeddingDescription },
       rebuild: { type: "boolean", description: registered.rebuildDescription },
+      graph: { type: "boolean", description: registered.graphDescription },
       drop: { type: "boolean", description: registered.dropDescription },
       globs: pathFilterParameter(registered.globsIndexDescription),
       insensitiveGlobs: pathFilterParameter(registered.insensitiveGlobsDescription),
@@ -2732,6 +2590,20 @@ function indexToolParameters(registered: ZvecGrepMessages): ToolParameters {
       },
       device: { type: "string", description: registered.deviceDescription },
       resetPaths: { type: "boolean", description: registered.resetPathsDescription },
+      indexDir: { type: "string", description: registered.indexDirDescription },
+      ftsLang: { type: "string", description: registered.ftsLangDescription },
+      ftsTokenizer: { type: "string", description: registered.ftsTokenizerDescription },
+      ftsFilters: {
+        type: "array",
+        items: { type: "string" },
+        description: registered.ftsFiltersDescription,
+      },
+      autoCodeFilter: { type: "boolean", description: registered.autoCodeFilterDescription },
+      ftsExtraParams: {
+        type: "object",
+        additionalProperties: true,
+        description: registered.ftsExtraParamsDescription,
+      },
     },
     // zg_index 仍强制 confirm=true（guard 兜底），root 缺省=当前会话工作区。
     required: ["confirm"],
@@ -2776,6 +2648,7 @@ async function startBackgroundIndex(
     records: runtime.records,
     rebuilds: runtime.rebuilds,
     versionGate: runtime.versionGate,
+    indexCapabilities: () => runtime.versionGate.indexCapabilities(),
     daemonEnv: () => {
       const token = runtime.daemon.tokenOf();
       return token === undefined ? undefined : { ZVEC_GREP_SERVER_TOKEN: token };
@@ -2875,12 +2748,19 @@ async function runIndexTool(
     // 存在性预检先于命令构造：ignoreFiles 指向不存在的文件会把整棵工作区索引弄坏，
     // 而模型够得着这个参数（见 assertIgnoreFilesExist 的实测说明）。
     assertIgnoreFilesExist(indexArgs, root, messages);
+    const capabilities =
+      requestedIndexOptions(indexArgs).length > 0
+        ? await runtime.versionGate.indexCapabilities()
+        : NO_ZG_CAPABILITIES;
     const { command, workdir } = buildIndexCommand(
       indexArgs,
       readDefaultEmbedding(config),
       messages,
-      readClientMode(config, messages),
-      allowRemoteEmbedding(config),
+      {
+        mode: readClientMode(config, messages),
+        allowRemote: allowRemoteEmbedding(config),
+        capabilities,
+      },
     );
     const sandbox = sandboxPolicyOf(host, exec);
     const text = await runForeground(host, command, workdir, config.indexTimeoutMs, {
@@ -3042,11 +2922,85 @@ function registerStatusTool(runtime: PluginRuntime, registered: ZvecGrepMessages
   });
 }
 
-/** 三位 zg_* 工具的注册入口：描述与参数表都取注册期文案，执行体共用同一份运行时依赖。 */
+/**
+ * zg_callers / zg_callees 的执行体：登记工作区 → 构造关系命令 → 前台执行（带重建等待重试）。
+ * 恒走 CLI 通道：上游 CLI `--callers/--callees` 自带 `--mode`，由部署的 clientMode 决定
+ * 走 daemon 还是直连；成功不发放 grep/rg 配额（配额只由成功读索引的 zg_search 发放）。
+ * @param runtime apply 的运行时依赖
+ * @param args 官方 deep-frozen 后的工具入参
+ * @param exec 执行上下文（signal 与会话工作区）
+ * @param messages 本次 execute 现取的文案表
+ * @param kind 关系方向（callers / callees）
+ * @returns 交给官方 output schema 的 `{ text }`
+ */
+async function runRelationshipTool(
+  runtime: PluginRuntime,
+  args: Record<string, unknown>,
+  exec: ToolExec,
+  messages: ZvecGrepMessages,
+  kind: RelationshipKind,
+): Promise<{ text: string }> {
+  const { config, host, ledger, rebuilds } = runtime;
+  trackObservedRoot(ledger, exec);
+  const root = rootOf(args, exec, messages, ledger, runtime.platform);
+  const relationArgs: RelationshipArgs = {
+    root,
+    platform: runtime.platform,
+    symbol: args["symbol"],
+    globs: args["globs"],
+    insensitiveGlobs: args["insensitiveGlobs"],
+    limit: args["limit"],
+  };
+  // 版本下限先于命令构造（见 lib/zg-version.ts）。
+  await runtime.versionGate.ensure(messages);
+  const { command, workdir } = buildRelationshipCommand(
+    relationArgs,
+    messages,
+    kind,
+    readClientMode(config, messages),
+  );
+  const sandbox = sandboxPolicyOf(host, exec);
+  const text = await runForeground(host, command, workdir, config.searchTimeoutMs, {
+    signal: exec.signal,
+    env: zgEnv(config, runtime.daemonEnv()),
+    stdoutMaxBytes: config.stdoutMaxBytes,
+    messages,
+    sandboxPolicy: sandbox.policy,
+    sandboxDegradeNote: sandboxPolicyNote(sandbox, messages),
+    // 与检索同一套等待：同根正在重建时等它落定后重试一次。
+    rebuildWait: { root, rebuilds, maxWaitMs: config.rebuildWaitMs },
+  });
+  return { text };
+}
+
+/** 注册 zg_callers / zg_callees：已知符号名的调用方与被调用方查询。 */
+function registerRelationshipTools(runtime: PluginRuntime, registered: ZvecGrepMessages): void {
+  for (const kind of ["callers", "callees"] as const) {
+    const toolName = `zg_${kind}`;
+    define(runtime.host, {
+      name: toolName,
+      description:
+        kind === "callers" ? registered.callersToolDescription : registered.calleesToolDescription,
+      messages: runtime.messages,
+      parameters: relationshipToolParameters(registered),
+      concurrencySafe: true,
+      timeoutMs: budgetOf(runtime.config.searchTimeoutMs, true, runtime.config.rebuildWaitMs),
+      presentCall: (args) => ({
+        card: "generic",
+        title: symbolTitleOf(args, toolName),
+        kind: "search",
+      }),
+      run: (args, exec, messages) => runRelationshipTool(runtime, args, exec, messages, kind),
+    });
+  }
+}
+
+/** 五个 zg_* 工具的注册入口：描述与参数表都取注册期文案，执行体共用同一份运行时依赖。 */
 function registerZvecTools(runtime: PluginRuntime, registered: ZvecGrepMessages): void {
   registerSearchTool(runtime, registered);
   registerIndexTool(runtime, registered);
   registerStatusTool(runtime, registered);
+  registerRelationshipTools(runtime, registered);
 }
 
 /** 硬规则段（systemPrompt）+ 规则全文的虚拟 skill。
@@ -3123,7 +3077,7 @@ function explicitRootAsk(
  * 用户点「允许一次」才放行；approval 服务缺席、或策略是 `never`（danger-full-access 预设 /
  * 委派子代理）时，宿主把 ask **确定性降级成拒绝**（core/tools 的 serviceAsk）。
  *
- * 问的是哪一类调用：三个 zg 工具里，**显式给了 root**、且这次调用要靠 rootOf() 的
+ * 问的是哪一类调用：五个 zg 工具里，**显式给了 root**、且这次调用要靠 rootOf() 的
  * 「与会话工作区互为祖先/后代」那一条才放行——会话开在 /repo/pkg 而模型要去检索 /repo，
  * 用户最该被问一句的就是这种。判据与 rootOf **同源于 judgeRoot**，因此两类调用不再被误问：
  *   - 注定被拒的（越界、目录不存在、解析不了、没有会话工作区可作参照）：一次确认都换不来放行，
@@ -3144,6 +3098,21 @@ function registerRootApproval(runtime: PluginRuntime): void {
     }
     const ask = explicitRootAsk(execution, ledger, localeMessages(), runtime.platform);
     return ask === undefined ? next() : Promise.resolve(ask);
+  });
+}
+
+/**
+ * search-first 门禁是同步的 `tools.guard`，但索引探测依赖当前 zg 版本的最低 indexVersion
+ * （0.3.2+ 不认 v2 清单）。`tools/pre-execute` 是异步阶段且先于 guard 执行，在这里先预热
+ * 版本缓存，让首次 grep/rg 的 guard 拿到已探测版本，而不是按「版本未知」的旧下限判定。
+ */
+function registerSearchGateVersionPreload(runtime: PluginRuntime): void {
+  const { config, host, platform, versionGate } = runtime;
+  host.on("tools/pre-execute", async (execution: ToolExecution, next) => {
+    if (searchFirstProbesIndex(execution, readEnforceSearchFirst(config), platform)) {
+      await versionGate.prime();
+    }
+    return next();
   });
 }
 
@@ -3219,7 +3188,7 @@ function apply(ctx: Context, config: Config): void {
   );
 
   // zg 索引探测的按目录缓存（P2）与 search-first 解锁表都随 apply 闭包生死（重载即清空），
-  // guard 与三位工具的执行为此共用同一份实例——选型论证见 createIndexProbeCache。
+  // guard 与五枚工具的执行为此共用同一份实例——选型论证见 createIndexProbeCache。
   // daemon 的自启 token 挂在同一层闭包上（daemonState）：版本/就绪两道探测、MCP 客户端、
   // daemon 句柄与后台索引 spawn 全部经 tokenOf 现取同一位。
   const daemonState = { token: undefined as string | undefined, startedByUs: false };
@@ -3235,6 +3204,10 @@ function apply(ctx: Context, config: Config): void {
   const daemonUrl = readDaemonUrl(config.daemonUrl, localeMessages());
   const tokenFile = tokenFilePath();
   const versionGate = createZgVersionGate(host, config, tokenOf);
+  const indexProbe = createVersionedIndexProbe(
+    (dir) => indexProbeOf(dir, platform, versionGate.version()),
+    () => minimumIndexVersion(versionGate.version()),
+  );
   const serverGate = createZgServerGate(daemonUrl, tokenOf);
   const runtime: PluginRuntime = {
     host,
@@ -3243,7 +3216,7 @@ function apply(ctx: Context, config: Config): void {
     messages: localeMessages,
     ledger,
     unlocks: createUnlockLedger(config, Date.now, platform),
-    indexProbe: createIndexProbeCache((dir) => indexProbeOf(dir, platform)),
+    indexProbe,
     rebuilds: createRebuildRegistry({ platform }),
     versionGate,
     serverGate,
@@ -3284,6 +3257,7 @@ function apply(ctx: Context, config: Config): void {
   registerZvecTools(runtime, registered);
   registerRoutingSection(host, registered);
   registerToolGuards(runtime);
+  registerSearchGateVersionPreload(runtime);
   registerRootApproval(runtime);
   // 卸载收尾先注册（cordis 的 disposer 逆序执行）⇒ 卸载时先回收重建作业，再停自启 daemon。
   registerDaemonShutdown({

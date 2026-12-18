@@ -68,7 +68,7 @@ describe("daemonSearchArgs 的 refresh 映射", () => {
 });
 
 describe("daemonSearchArgs 的过滤族映射", () => {
-  it("globs/insensitiveGlobs/fileTypes 原样同名映射（SearchInput.file_types 与 CLI --type 同义）", () => {
+  it("globs/insensitiveGlobs 合并为有序规则数组发给 globs（HEAD 删除 insensitiveGlobs 且 deny_unknown_fields）", () => {
     const args = daemonSearchArgs(
       {
         root: "/ws",
@@ -79,8 +79,11 @@ describe("daemonSearchArgs 的过滤族映射", () => {
       },
       zh,
     );
-    assert.deepEqual(args["globs"], ["src/**"]);
-    assert.deepEqual(args["insensitiveGlobs"], ["doc/**"]);
+    assert.deepEqual(args["globs"], [
+      { pattern: "src/**", caseInsensitive: false },
+      { pattern: "doc/**", caseInsensitive: true },
+    ]);
+    assert.equal("insensitiveGlobs" in args, false, "不得再发送上游 HEAD 已删除的键");
     assert.deepEqual(
       args["fileTypes"],
       ["ts"],
@@ -91,6 +94,23 @@ describe("daemonSearchArgs 的过滤族映射", () => {
       "includedFormats" in args,
       false,
       "includedFormats 是文件名推断格式维度，与本参数无关",
+    );
+  });
+
+  it("只给 insensitiveGlobs 时也发规则数组；globs 与 insensitiveGlobs 合计超过 128 项即拒", () => {
+    const onlyInsensitive = daemonSearchArgs({ root: "/ws", insensitiveGlobs: "DOC/**" }, zh);
+    assert.deepEqual(onlyInsensitive["globs"], [{ pattern: "DOC/**", caseInsensitive: true }]);
+    assert.throws(
+      () =>
+        daemonSearchArgs(
+          {
+            root: "/ws",
+            globs: Array.from({ length: 64 }, (_unused, index) => `a${index}/**`),
+            insensitiveGlobs: Array.from({ length: 65 }, (_unused, index) => `b${index}/**`),
+          },
+          zh,
+        ),
+      /globs \+ insensitiveGlobs 最多 128 项（实际 129）/u,
     );
   });
 

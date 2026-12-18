@@ -5,7 +5,17 @@
 // 成因串里（operation=<token> / lock=<路径> / storage_dir=<路径>）。
 import { describe, it } from "vitest";
 import assert from "node:assert/strict";
-import fc from "fast-check";
+import {
+  array as fcArray,
+  assert as fcAssert,
+  boolean as fcBoolean,
+  constantFrom as fcConstantFrom,
+  option as fcOption,
+  pre as fcPre,
+  property as fcProperty,
+  string as fcString,
+  stringMatching as fcStringMatching,
+} from "fast-check";
 
 import {
   classifyConcurrentFailure,
@@ -26,31 +36,31 @@ import {
 } from "../../lib/embedding-catalog.ts";
 
 /** 不含换行、不以码行开头的噪声行（保证 oracle 里结构行的位置可控）。 */
-const noiseLineArb = fc
-  .string({ maxLength: 30 })
-  .filter((line) => !line.includes("\n") && !/^\s*error\[/iu.test(line));
+const noiseLineArb = fcString({ maxLength: 30 }).filter(
+  (line) => !line.includes("\n") && !/^\s*error\[/iu.test(line),
+);
 
 /** zg 风格的错误码：字母开头 + 大写/点/下划线段，且不与两个已知码相撞。 */
-const unknownCodeArb = fc
-  .stringMatching(/^[A-Z][A-Z0-9._]{2,29}$/u)
-  .filter((code) => code !== LOCK_BUSY_CODE && code !== PERMISSION_DENIED_CODE);
+const unknownCodeArb = fcStringMatching(/^[A-Z][A-Z0-9._]{2,29}$/u).filter(
+  (code) => code !== LOCK_BUSY_CODE && code !== PERMISSION_DENIED_CODE,
+);
 
 /** 成因串 token：非空白开头、无换行、不以空白结尾（zgErrorMessage 会 trim 成因串）。 */
-const messageTokenArb = fc
-  .string({ minLength: 1, maxLength: 20 })
-  .filter((value) => !value.includes("\n") && !/^\s/u.test(value) && !/\s$/u.test(value));
+const messageTokenArb = fcString({ minLength: 1, maxLength: 20 }).filter(
+  (value) => !value.includes("\n") && !/^\s/u.test(value) && !/\s$/u.test(value),
+);
 
 /** 占锁方操作名（成因串 operation= 之后的那个 token）。 */
-const operationNameArb = fc
-  .stringMatching(/^[a-z][\w.]{0,19}$/u)
-  .filter((op) => op !== REBUILD_OPERATION);
-const maybeOperationArb = fc.option(operationNameArb, { nil: undefined });
+const operationNameArb = fcStringMatching(/^[a-z][\w.]{0,19}$/u).filter(
+  (op) => op !== REBUILD_OPERATION,
+);
+const maybeOperationArb = fcOption(operationNameArb, { nil: undefined });
 /** 锁路径 token（不含空白，路径里才可能有歧义字符）。 */
-const lockPathArb = fc.stringMatching(/^\/[\w./-]{1,40}$/u);
-const knownLocalReferenceArb = fc.constantFrom(
+const lockPathArb = fcStringMatching(/^\/[\w./-]{1,40}$/u);
+const knownLocalReferenceArb = fcConstantFrom(
   ...LOCAL_EMBEDDINGS.map((option) => option.reference),
 );
-const knownRemoteReferenceArb = fc.constantFrom(
+const knownRemoteReferenceArb = fcConstantFrom(
   ...REMOTE_EMBEDDING_CATALOG.map((option) => option.reference),
 );
 
@@ -66,14 +76,14 @@ function asLockBusy(failure: ReturnType<typeof classifyConcurrentFailure>): Lock
 }
 
 describe("zgErrorCode 对「Error[码]: 行协议」", () => {
-  it("有码行抽首条（大小写不敏感）；无码行返回 undefined，绝不从散文里猜", () => {
-    fc.assert(
-      fc.property(
-        fc.array(noiseLineArb, { maxLength: 3 }),
-        fc.array(noiseLineArb, { maxLength: 3 }),
+  it("有码行抽首条（大小写不敏感）；无码行返回 undefined，绝不从散文里猜", async () => {
+    await fcAssert(
+      fcProperty(
+        fcArray(noiseLineArb, { maxLength: 3 }),
+        fcArray(noiseLineArb, { maxLength: 3 }),
         unknownCodeArb,
-        fc.boolean(),
-        fc.constantFrom("Error", "error"),
+        fcBoolean(),
+        fcConstantFrom("Error", "error"),
         (before, after, code, present, casing) => {
           const lines = [...before];
           if (present) {
@@ -86,19 +96,19 @@ describe("zgErrorCode 对「Error[码]: 行协议」", () => {
     );
   });
 
-  it("首条码行胜出：两条码行不互相污染", () => {
-    fc.assert(
-      fc.property(unknownCodeArb, unknownCodeArb, (first, second) => {
-        fc.pre(first !== second);
+  it("首条码行胜出：两条码行不互相污染", async () => {
+    await fcAssert(
+      fcProperty(unknownCodeArb, unknownCodeArb, (first, second) => {
+        fcPre(first !== second);
         const stderr = `Error[${first}]: first\nmid\nError[${second}]: second\n`;
         assert.equal(zgErrorCode(stderr), first);
       }),
     );
   });
 
-  it("成因抽取与码行同源：冒号之后的整段，码行之外的内容不掺入", () => {
-    fc.assert(
-      fc.property(messageTokenArb, fc.array(noiseLineArb, { maxLength: 2 }), (token, after) => {
+  it("成因抽取与码行同源：冒号之后的整段，码行之外的内容不掺入", async () => {
+    await fcAssert(
+      fcProperty(messageTokenArb, fcArray(noiseLineArb, { maxLength: 2 }), (token, after) => {
         const stderr = errorBlock("X.Y.Z", `boom ${token}`);
         const message = zgErrorMessage(stderr);
         assert.ok(message.startsWith("boom"), message);
@@ -110,9 +120,9 @@ describe("zgErrorCode 对「Error[码]: 行协议」", () => {
 });
 
 describe("classifyConcurrentFailure 的归类型", () => {
-  it("lock-busy 归类：rebuild 只认成因串 operation=index.rebuild；operation 缺失不判重建", () => {
-    fc.assert(
-      fc.property(lockPathArb, maybeOperationArb, (lockPath, operation) => {
+  it("lock-busy 归类：rebuild 只认成因串 operation=index.rebuild；operation 缺失不判重建", async () => {
+    await fcAssert(
+      fcProperty(lockPathArb, maybeOperationArb, (lockPath, operation) => {
         const message =
           operation === undefined
             ? `lock is busy: lock=${lockPath}`
@@ -128,9 +138,9 @@ describe("classifyConcurrentFailure 的归类型", () => {
     );
   });
 
-  it("等待超时形态（storage_dir=）同样读出锁路径", () => {
-    fc.assert(
-      fc.property(lockPathArb, operationNameArb, (lockPath, operation) => {
+  it("等待超时形态（storage_dir=）同样读出锁路径", async () => {
+    await fcAssert(
+      fcProperty(lockPathArb, operationNameArb, (lockPath, operation) => {
         const message = `timed out waiting for workspace lock: storage_dir=${lockPath} operation=${operation}`;
         const classified = classifyConcurrentFailure(errorBlock(LOCK_BUSY_CODE, message));
         assert.equal(asLockBusy(classified).lockPath, lockPath);
@@ -139,9 +149,9 @@ describe("classifyConcurrentFailure 的归类型", () => {
     );
   });
 
-  it("permission-denied 归类；其余码与无码一律 null", () => {
-    fc.assert(
-      fc.property(messageTokenArb, unknownCodeArb, (token, unknownCode) => {
+  it("permission-denied 归类；其余码与无码一律 null", async () => {
+    await fcAssert(
+      fcProperty(messageTokenArb, unknownCodeArb, (token, unknownCode) => {
         const denied = classifyConcurrentFailure(
           errorBlock(PERMISSION_DENIED_CODE, `Remote embedding authorization required: ${token}`),
         );
@@ -154,9 +164,9 @@ describe("classifyConcurrentFailure 的归类型", () => {
 });
 
 describe("embedding 清单的结构不变量（0.3.0：本地 ∪ 远程闭集）", () => {
-  it("isLocalEmbedding 与本地清单一一对应；默认模型必在本地清单内", () => {
-    fc.assert(
-      fc.property(knownLocalReferenceArb, (reference) => {
+  it("isLocalEmbedding 与本地清单一一对应；默认模型必在本地清单内", async () => {
+    await fcAssert(
+      fcProperty(knownLocalReferenceArb, (reference) => {
         assert.equal(isLocalEmbedding(reference), true);
         assert.equal(isRemoteEmbedding(reference), false);
         assert.equal(isKnownEmbedding(reference), true);
@@ -167,9 +177,9 @@ describe("embedding 清单的结构不变量（0.3.0：本地 ∪ 远程闭集�
     assert.equal(isKnownEmbedding("local/not-in-catalog"), false);
   });
 
-  it("远程清单与本地清单互斥且并集成全集；远程引用全过 isRemoteEmbedding", () => {
-    fc.assert(
-      fc.property(knownRemoteReferenceArb, (reference) => {
+  it("远程清单与本地清单互斥且并集成全集；远程引用全过 isRemoteEmbedding", async () => {
+    await fcAssert(
+      fcProperty(knownRemoteReferenceArb, (reference) => {
         assert.equal(isRemoteEmbedding(reference), true);
         assert.equal(isLocalEmbedding(reference), false);
         assert.equal(isKnownEmbedding(reference), true);
@@ -177,10 +187,10 @@ describe("embedding 清单的结构不变量（0.3.0：本地 ∪ 远程闭集�
     );
   });
 
-  it("清单自洽：本地 reference 唯一、维度为正、backend 落在三个后端的闭集内；远程 reference 唯一", () => {
+  it("清单自洽：本地 reference 唯一、维度为正、backend 落在四个后端的闭集内；远程 reference 唯一", () => {
     const references = LOCAL_EMBEDDINGS.map((option) => option.reference);
     assert.equal(new Set(references).size, references.length, "reference 必须唯一");
-    const LOCAL_BACKENDS = new Set(["llama-cpp", "transformers-js", "model2vec"]);
+    const LOCAL_BACKENDS = new Set(["llama-cpp", "transformers-js", "model2vec", "bekko"]);
     for (const option of LOCAL_EMBEDDINGS) {
       assert.ok(option.dimension > 0, option.reference);
       assert.ok(LOCAL_BACKENDS.has(option.backend), option.reference);

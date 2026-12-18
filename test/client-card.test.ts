@@ -374,6 +374,15 @@ describe("zvec-grep 设置卡", () => {
     );
   });
 
+  it("defaultEmbedding 是自定义 http/<名称> 时补进候选项并显示原值", async () => {
+    const { card, scope } = await loadCard();
+    scope.push(snap({ value: { defaultEmbedding: "http/private-embed" } }));
+    await render(React.createElement(card, cardProps(scope)));
+    const trigger = container.querySelector<HTMLButtonElement>('[data-field="defaultEmbedding"]');
+    assert.ok(trigger);
+    assert.match(trigger.textContent, /http\/private-embed/u);
+  });
+
   it("七个字段的改动只进草稿，保存时一次性写出；清空数字走 unset", async () => {
     const { card, scope } = await loadCard();
     await render(React.createElement(card, cardProps(scope)));

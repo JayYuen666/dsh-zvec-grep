@@ -8,7 +8,11 @@ import {
   DEFAULT_EMBEDDING,
   LOCAL_EMBEDDINGS,
   LOCAL_EMBEDDING_BACKENDS,
+  REMOTE_EMBEDDING_CATALOG,
+  isCustomHttpEmbedding,
+  isKnownEmbedding,
   isLocalEmbedding,
+  isRemoteClassEmbedding,
 } from "../lib/embedding-catalog.ts";
 
 const VALID_BACKENDS = new Set<string>(LOCAL_EMBEDDING_BACKENDS);
@@ -19,13 +23,14 @@ const QWEN3_EMBEDDING = "local/qwen3-embedding-0.6b";
 
 describe("本地候选清单（LOCAL_EMBEDDINGS）", () => {
   it("候选集快照（数量与内容一起锁，红时 diff 直接点名增删/改名的那条）", () => {
-    const [LLAMA_CPP, TRANSFORMERS_JS, MODEL2VEC] = LOCAL_EMBEDDING_BACKENDS;
+    const [LLAMA_CPP, TRANSFORMERS_JS, MODEL2VEC, BEKKO] = LOCAL_EMBEDDING_BACKENDS;
     // 快照按 lib 清单原序逐条抄：reference/backend/dimension 三位对齐 zg catalog 实量。
     assert.deepEqual(
       LOCAL_EMBEDDINGS.map((entry) => [entry.reference, entry.backend, entry.dimension]),
       [
         [QWEN3_EMBEDDING, LLAMA_CPP, 1024],
         ["local/embeddinggemma-300m", LLAMA_CPP, 768],
+        ["local/embeddinggemma-2", LLAMA_CPP, 768],
         [POTION_CODE, MODEL2VEC, 256],
         [POTION_MULTILINGUAL, MODEL2VEC, 256],
         ["local/potion-retrieval-32m", MODEL2VEC, 512],
@@ -35,6 +40,7 @@ describe("本地候选清单（LOCAL_EMBEDDINGS）", () => {
         ["local/jina-embeddings-v2-base-code", TRANSFORMERS_JS, 768],
         ["local/gte-modernbert-base", TRANSFORMERS_JS, 768],
         ["local/nomic-embed-text-v1.5", TRANSFORMERS_JS, 768],
+        ["local/bekko-256-int8", BEKKO, 256],
       ],
       "清单与快照漂移：合法增删模型时请连同这条快照一起改——它是本仓与 zg catalog 对齐的门禁",
     );
@@ -90,5 +96,42 @@ describe("isLocalEmbedding", () => {
     assert.equal(isLocalEmbedding(`${base} `), true, "尾随空格被 trim 后命中");
     assert.equal(isLocalEmbedding(base.toUpperCase()), false, "大小写变形不命中");
     assert.equal(isLocalEmbedding(`${base}-extra`), false, "仅前缀不命中");
+  });
+});
+
+const FLASH_REFERENCE = "qwen/qwen3.7-text-embedding-flash";
+
+describe("远程候选清单（HEAD 新增 flash）", () => {
+  it("含 qwen/qwen3.7-text-embedding-flash（1024 维）且是已知远程引用", () => {
+    assert.deepEqual(
+      REMOTE_EMBEDDING_CATALOG.find((entry) => entry.reference === FLASH_REFERENCE),
+      { reference: FLASH_REFERENCE, dimension: 1024 },
+    );
+    assert.equal(isKnownEmbedding(FLASH_REFERENCE), true);
+  });
+});
+
+describe("自定义 http/<名称> 远程引用", () => {
+  it("形状合法时命中（trim 后精确匹配），并归入远程类需要 allowRemoteEmbedding", () => {
+    for (const reference of ["http/private", "http/my-model_1.0", " http/private "]) {
+      assert.equal(isCustomHttpEmbedding(reference), true, reference);
+      assert.equal(isRemoteClassEmbedding(reference), true, reference);
+      assert.equal(isKnownEmbedding(reference), false, "自定义模型不在内置清单内");
+    }
+  });
+
+  it("非法形状不命中（空名、多段路径、非法字符、其它 provider）", () => {
+    for (const reference of [
+      "http/",
+      "http/a/b",
+      "http/bad name",
+      "http/名字",
+      "https/private",
+      "evil/http://attacker/x",
+      "local/private",
+      "",
+    ]) {
+      assert.equal(isCustomHttpEmbedding(reference), false, reference);
+    }
   });
 });

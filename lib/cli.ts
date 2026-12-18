@@ -1,7 +1,7 @@
 // lib/cli.ts —— 纯函数：把 zg_* 工具的入参安全地构造成 zg CLI 命令。
 // 无 ctx、无副作用，可独立单测。所有用户可控字符串一律经 shq() 按平台转义
 // （POSIX 单引号 / pwsh 单引号），root 只走 workdir 字段（query）或转义后的位置参数
-// （index/status）。平台档位由 args.platform 注入（宿主按 runtimePlatform() 决定）。
+// （index/status/callers/callees）。平台档位由 args.platform 注入（宿主按 runtimePlatform() 决定）。
 //
 // 报错文案双语：本文件的校验文本都会原样回显给模型（工具失败信息），故消息表
 // （lib/messages.ts 的一份）由调用点作入参注入——纯函数不读设置，宿主传
@@ -27,6 +27,7 @@ import {
   MAX_FILTER_CHARS,
   MAX_QUERY_CHARS,
   MAX_QUERY_ROUTES,
+  MAX_SYMBOL_CHARS,
   MAX_TIME_CHARS,
   SECRET_EXCLUDE_GLOBS,
   optionalText,
@@ -40,12 +41,18 @@ import {
 import {
   LOCAL_EMBEDDINGS,
   REMOTE_EMBEDDING_CATALOG,
+  isCustomHttpEmbedding,
   isLocalEmbedding,
   isRemoteEmbedding,
 } from "./embedding-catalog.ts";
+import {
+  NO_ZG_CAPABILITIES,
+  ZG_INDEX_OPTION_FLAGS,
+  type ZgCapabilities,
+} from "./zg-capabilities.ts";
 // 数值区间唯一来源：limit 的钳制区间与默认值从这里取（host schema 与设置卡同源，见该文件头）。
 // DEFAULT_LIMIT 同时转出（host.ts 从这里取），两侧引同一份常量。
-import { DEFAULT_LIMIT, LIMIT_MAX, LIMIT_MIN } from "./limits.ts";
+import { DEFAULT_LIMIT, DEFAULT_RELATIONSHIP_LIMIT, LIMIT_MAX, LIMIT_MIN } from "./limits.ts";
 
 export { DEFAULT_LIMIT } from "./limits.ts";
 
@@ -292,6 +299,28 @@ export function boolOf(
   if (typeof value !== "boolean") {
     throw new TypeError(fill(messages.mustBeBoolean, { name, received: typeof value }));
   }
+  return value;
+}
+
+/**
+ * 三态布尔取值：省略（undefined/null）与显式 false 必须区分。
+ * zg 0.3.1 的保存型布尔旗标（--hidden/--no-ignore/--nested-git/--follow/--graph）
+ * 省略表示保留已保存值、`=false` 表示清除；把缺省折成 false 会让模型显式传 false
+ * 时静默沿用旧的 true。类型错仍按 boolOf 同一文案当场拒绝。
+ */
+function optionalBoolOf(
+  value: unknown,
+  name: string,
+  messages: ZvecGrepMessages,
+): boolean | undefined {
+  const absent: boolean | undefined = undefined;
+  if (value === undefined || value === null) {
+    return absent;
+  }
+  if (typeof value !== "boolean") {
+    throw new TypeError(fill(messages.mustBeBoolean, { name, received: typeof value }));
+  }
+  // oxlint-disable-next-line typescript/consistent-return -- 三态布尔以 undefined 表示「省略」，与返回 boolean 的路径按成员依赖共存
   return value;
 }
 
@@ -835,6 +864,20 @@ export interface IndexArgs {
   noIgnore?: unknown;
   /** 扫描嵌套 Git 仓库与子模块（0.3.0 新增 `--nested-git`；默认不含）。 */
   nestedGit?: unknown;
+  /** 图索引开关（0.3.1 新增 `--graph[=true|false]`；省略保留已保存值，新索引默认关闭）。 */
+  graph?: unknown;
+  /** 显式持久索引存储目录（zg 未发布 HEAD 的 `--index-dir`，需运行时能力探测放行）。 */
+  indexDir?: unknown;
+  /** FTS 语言预设（`--fts-lang`）。 */
+  ftsLang?: unknown;
+  /** FTS 分词器（`--fts-tokenizer`）。 */
+  ftsTokenizer?: unknown;
+  /** FTS 过滤器列表（`--fts-filter`，字符串或字符串数组，逗号拼接；空数组发空串清除）。 */
+  ftsFilters?: unknown;
+  /** 自动代码过滤器开关（false ⇒ `--no-auto-code-filter`；true 省略）。 */
+  autoCodeFilter?: unknown;
+  /** FTS 额外参数 JSON 对象（`--fts-extra-params`，{} 清除）。 */
+  ftsExtraParams?: unknown;
   excludeSecrets?: unknown;
   maxDepth?: unknown;
   maxFileSizeBytes?: unknown;
@@ -863,13 +906,15 @@ function intFlag(value: unknown, name: string, messages: ZvecGrepMessages, min: 
   return String(value);
 }
 
-/** 索引布尔旗标（一次性严格取值，见 readIndexFlags）。 */
+/** 索引布尔旗标（一次性严格取值，见 readIndexFlags）。扫描规则与图索引是保存型三态：
+ *  undefined = 省略（保留 zg 已保存值），true = 开启，false = 显式关闭。 */
 interface IndexFlags {
   rebuild: boolean;
-  hidden: boolean;
-  noIgnore: boolean;
-  nestedGit: boolean;
-  follow: boolean;
+  hidden: boolean | undefined;
+  noIgnore: boolean | undefined;
+  nestedGit: boolean | undefined;
+  graph: boolean | undefined;
+  follow: boolean | undefined;
   excludeSecrets: boolean;
 }
 
@@ -881,18 +926,24 @@ interface IndexFlags {
 function readIndexFlags(args: IndexArgs, messages: ZvecGrepMessages): IndexFlags {
   return {
     rebuild: boolOf(args.rebuild, "rebuild", messages),
-    hidden: boolOf(args.hidden, "hidden", messages),
-    noIgnore: boolOf(args.noIgnore, "noIgnore", messages),
-    nestedGit: boolOf(args.nestedGit, "nestedGit", messages),
-    follow: boolOf(args.follow, "follow", messages),
+    hidden: optionalBoolOf(args.hidden, "hidden", messages),
+    noIgnore: optionalBoolOf(args.noIgnore, "noIgnore", messages),
+    nestedGit: optionalBoolOf(args.nestedGit, "nestedGit", messages),
+    graph: optionalBoolOf(args.graph, "graph", messages),
+    follow: optionalBoolOf(args.follow, "follow", messages),
     excludeSecrets: boolOf(args.excludeSecrets, "excludeSecrets", messages, true),
   };
 }
 
-/** 追加索引布尔旗标（rebuild 在 globs 前）。 */
+/** 追加索引布尔旗标（rebuild 在 globs 前，graph 紧随其后）。 */
 function pushIndexBoolFlags(parts: string[], flags: IndexFlags): void {
   if (flags.rebuild) {
     parts.push("--rebuild");
+  }
+  if (flags.graph === true) {
+    parts.push("--graph");
+  } else if (flags.graph === false) {
+    parts.push("--graph=false");
   }
 }
 
@@ -955,23 +1006,130 @@ function pushIndexIntFlags(parts: string[], args: IndexArgs, messages: ZvecGrepM
   }
 }
 
-/** 追加索引布尔旗标（hidden/no-ignore/nested-git 紧随过滤 globs，与上游帮助的 Scan rules 次序一致）。 */
+/** 追加索引布尔旗标（hidden/no-ignore/nested-git 紧随过滤 globs，与上游帮助的 Scan rules 次序一致）。
+ *  true 沿用无值旗标，false 发 `=<flag>=false` 清除已保存值，undefined 省略保留。 */
 function pushIndexHideFlags(parts: string[], flags: IndexFlags): void {
-  if (flags.hidden) {
+  if (flags.hidden === true) {
     parts.push("--hidden");
+  } else if (flags.hidden === false) {
+    parts.push("--hidden=false");
   }
-  if (flags.noIgnore) {
+  if (flags.noIgnore === true) {
     parts.push("--no-ignore");
+  } else if (flags.noIgnore === false) {
+    parts.push("--no-ignore=false");
   }
-  if (flags.nestedGit) {
+  if (flags.nestedGit === true) {
     parts.push("--nested-git");
+  } else if (flags.nestedGit === false) {
+    parts.push("--nested-git=false");
+  }
+}
+
+/** 能力门：当前 zg 不支持对应旗标时点名拒绝。 */
+function requireIndexCapability(
+  capabilities: ZgCapabilities,
+  key: keyof ZgCapabilities,
+  messages: ZvecGrepMessages,
+): void {
+  if (!capabilities[key]) {
+    throw new Error(fill(messages.indexOptionUnsupported, { option: ZG_INDEX_OPTION_FLAGS[key] }));
+  }
+}
+
+/** 索引目录：必须是当前平台语义下的绝对路径（上游按 cwd 解析，但插件只接受确定值）。 */
+const WIN32_INDEX_ABSOLUTE = /^[A-Za-z]:[\\/]/u;
+
+function indexDirOf(
+  value: unknown,
+  messages: ZvecGrepMessages,
+  platform: PathPlatform,
+): string | undefined {
+  const text = optionalText(value, "indexDir", messages, MAX_FILTER_CHARS);
+  let result: string | undefined;
+  if (text.length > 0) {
+    const absolute =
+      platform === "win32"
+        ? WIN32_INDEX_ABSOLUTE.test(text) || text.startsWith(String.raw`\\`)
+        : text.startsWith("/");
+    if (!absolute) {
+      throw new Error(fill(messages.indexDirMustBeAbsolute, { name: "indexDir", received: text }));
+    }
+    result = text;
+  }
+  return result;
+}
+
+/** FTS 额外参数：纯 JSON 对象（数组、null、标量都拒），序列化成对象字面量字符串。 */
+function jsonObjectText(value: unknown, messages: ZvecGrepMessages): string {
+  if (typeof value !== "object" || Array.isArray(value)) {
+    const received: string = Array.isArray(value) ? "array" : typeof value;
+    throw new TypeError(fill(messages.mustBeJsonObject, { name: "ftsExtraParams", received }));
+  }
+  try {
+    return JSON.stringify(value);
+  } catch (error) {
+    throw new TypeError(
+      fill(messages.mustBeJsonObject, { name: "ftsExtraParams", received: "unserializable" }),
+      { cause: error },
+    );
+  }
+}
+
+/**
+ * 追加未发布 HEAD 的索引选项族（index-dir → fts-lang → fts-tokenizer → fts-filter →
+ * no-auto-code-filter → fts-extra-params）。每个选项先过类型校验，再查当前 zg 能力：
+ * 不支持时在构造期报出具体旗标，而不是把未知旗标交给 zg 得到一句泛化参数错。
+ */
+interface IndexFtsContext {
+  readonly parts: string[];
+  readonly args: IndexArgs;
+  readonly messages: ZvecGrepMessages;
+  readonly quote: Quote;
+  readonly platform: PathPlatform;
+  readonly capabilities: ZgCapabilities;
+}
+
+function pushIndexFtsFlags(context: IndexFtsContext): void {
+  const { parts, args, messages, quote, platform, capabilities } = context;
+  const indexDir = indexDirOf(args.indexDir, messages, platform);
+  if (indexDir !== undefined) {
+    requireIndexCapability(capabilities, "indexDir", messages);
+    parts.push("--index-dir", quote(indexDir));
+  }
+  const ftsLang = optionalText(args.ftsLang, "ftsLang", messages, MAX_FILTER_CHARS);
+  if (ftsLang.length > 0) {
+    requireIndexCapability(capabilities, "ftsLang", messages);
+    parts.push("--fts-lang", quote(ftsLang));
+  }
+  const ftsTokenizer = optionalText(args.ftsTokenizer, "ftsTokenizer", messages, MAX_FILTER_CHARS);
+  if (ftsTokenizer.length > 0) {
+    requireIndexCapability(capabilities, "ftsTokenizer", messages);
+    parts.push("--fts-tokenizer", quote(ftsTokenizer));
+  }
+  if (args.ftsFilters !== undefined && args.ftsFilters !== null) {
+    const filters = singleOrList(args.ftsFilters, "ftsFilters", messages);
+    requireIndexCapability(capabilities, "ftsFilters", messages);
+    parts.push("--fts-filter", quote(filters.join(",")));
+  }
+  const autoCodeFilter = optionalBoolOf(args.autoCodeFilter, "autoCodeFilter", messages);
+  if (autoCodeFilter === false) {
+    requireIndexCapability(capabilities, "autoCodeFilter", messages);
+    parts.push("--no-auto-code-filter");
+  }
+  if (args.ftsExtraParams !== undefined && args.ftsExtraParams !== null) {
+    const json = jsonObjectText(args.ftsExtraParams, messages);
+    requireIndexCapability(capabilities, "ftsExtraParams", messages);
+    parts.push("--fts-extra-params", quote(json));
   }
 }
 
 /** 追加索引布尔旗标（follow 位于 max-filesize 之后）。 */
 function pushIndexFollowFlag(parts: string[], flags: IndexFlags): void {
-  if (flags.follow) {
+  if (flags.follow === true) {
     parts.push("--follow");
+  } else if (flags.follow === false) {
+    parts.push("--follow=false");
   }
 }
 
@@ -1039,7 +1197,7 @@ function indexEmbedding(
   if (isLocalEmbedding(reference)) {
     return { reference, remote: false };
   }
-  if (isRemoteEmbedding(reference)) {
+  if (isRemoteEmbedding(reference) || isCustomHttpEmbedding(reference)) {
     if (allowRemote) {
       return { reference, remote: true };
     }
@@ -1053,9 +1211,11 @@ function indexEmbedding(
   throw new Error(
     fill(messages.embeddingNotAllowed, {
       reference,
-      choices: [...LOCAL_EMBEDDINGS, ...REMOTE_EMBEDDING_CATALOG]
-        .map((entry) => entry.reference)
-        .join(" | "),
+      choices: [
+        ...LOCAL_EMBEDDINGS.map((entry) => entry.reference),
+        ...REMOTE_EMBEDDING_CATALOG.map((entry) => entry.reference),
+        "http/<name>",
+      ].join(" | "),
     }),
   );
 }
@@ -1068,6 +1228,13 @@ function indexEmbedding(
  */
 const INDEX_ONLY_PARAMS: readonly (keyof IndexArgs)[] = [
   "rebuild",
+  "graph",
+  "indexDir",
+  "ftsLang",
+  "ftsTokenizer",
+  "ftsFilters",
+  "autoCodeFilter",
+  "ftsExtraParams",
   "embedding",
   "globs",
   "insensitiveGlobs",
@@ -1097,17 +1264,29 @@ const INDEX_ONLY_PARAMS: readonly (keyof IndexArgs)[] = [
  * （0.3.0 的非交互远程索引没有它就被 PERMISSION_DENIED 拒，上游报错文案原文）。
  * 传输模式与检索、状态共用同一个入参：三条命令混用模式会在守护进程持有索引租约时
  * 让写侧直接失败，故一致性由构造器的必填入参强制。
- * 旗标顺序与 filter globs 交错固定（embedding → allow-remote → rebuild → globs → hidden →
- * no-ignore → nested-git → max-depth → max-filesize → follow → embedding-concurrency →
- * reset-paths），不得重排（测试锁死）。
+ * 旗标顺序与 filter globs 交错固定（embedding → allow-remote → rebuild → graph → globs →
+ * hidden → no-ignore → nested-git → index-dir → fts-lang → fts-tokenizer → fts-filter →
+ * no-auto-code-filter → fts-extra-params → max-depth → max-filesize → follow →
+ * embedding-concurrency → reset-paths），不得重排（测试锁死）。
+ *
+ * 末参 capabilities 来自运行时探测（lib/zg-capabilities.ts）：用到新索引参数而当前 zg
+ * 不支持对应旗标时在构造期点名拒绝，不把未知旗标交给 zg 让它报泛化参数错。
  */
+export interface BuildIndexCommandOptions {
+  readonly mode?: ClientMode;
+  readonly allowRemote?: boolean;
+  readonly capabilities?: ZgCapabilities;
+}
+
 export function buildIndexCommand(
   args: IndexArgs,
   defaultEmbedding: string,
   messages: ZvecGrepMessages,
-  mode: ClientMode = DEFAULT_CLIENT_MODE,
-  allowRemote = false,
+  options: BuildIndexCommandOptions = {},
 ): BuiltCommand {
+  const mode = options.mode ?? DEFAULT_CLIENT_MODE;
+  const allowRemote = options.allowRemote ?? false;
+  const capabilities = options.capabilities ?? NO_ZG_CAPABILITIES;
   const platform = args.platform ?? "posix";
   const root = assertAbsoluteRoot(args.root, messages, platform);
   const quote = quoteFor(platform);
@@ -1141,6 +1320,7 @@ export function buildIndexCommand(
   pushIndexBoolFlags(parts, flags);
   pushIndexGlobs(parts, args, flags, messages, quote);
   pushIndexHideFlags(parts, flags);
+  pushIndexFtsFlags({ parts, args, messages, quote, platform, capabilities });
   pushIndexIntFlags(parts, args, messages);
   pushIndexFollowFlag(parts, flags);
   pushIndexConcurrencyFlag(parts, args, messages);
@@ -1178,4 +1358,64 @@ export function buildStatusCommand(
   }
   parts.push(modeFlag(mode));
   return assembled(parts, root, messages, args.platform ?? "posix");
+}
+
+/** 关系查询方向：zg 0.3.1 的 `--callers`（谁调用它）与 `--callees`（它调用谁）。 */
+export type RelationshipKind = "callers" | "callees";
+
+export interface RelationshipArgs {
+  root: unknown;
+  /** 路径与命令方言（宿主注入；缺省 posix）。 */
+  platform?: PathPlatform;
+  /** 符号名或带作用域的名字（如 `Class::method`）；必填，trim 后 1-256 字符。 */
+  symbol?: unknown;
+  globs?: unknown;
+  insensitiveGlobs?: unknown;
+  limit?: unknown;
+}
+
+/**
+ * symbol 取值：必填符号名，trim 后 1-256 字符（上限与 zg 0.3.1 RelationshipInput
+ * 的 maxLength 一致）。类型错由 optionalText 报 mustBeString，空串/缺省报 symbolRequired，
+ * 超长报 textTooLong。
+ */
+function relationshipSymbolOf(value: unknown, messages: ZvecGrepMessages): string {
+  const symbol = optionalText(value, "symbol", messages, MAX_SYMBOL_CHARS);
+  if (symbol.length === 0) {
+    throw new Error(messages.symbolRequired);
+  }
+  return symbol;
+}
+
+/**
+ * 构造关系查询命令（0.3.1：`zg --callers|--callees <symbol> [root] [options]`）。
+ * 旗标全部排在 `--` 之前、symbol 与 root 放在 `--` 之后：符号名可能以 `-` 开头
+ * （如某些语言的操作符方法），不隔 `--` 会被 clap 当成选项。root 同时作为 workdir
+ * 与位置参数传入（与 index/status 同形）。`--limit` 默认 20、区间 1-50 与上游一致；
+ * 关系查询是否可用取决于该根图索引，zg 自己会在关闭时回 ZG.ENGINE.UNSUPPORTED 与重建提示。
+ */
+export function buildRelationshipCommand(
+  args: RelationshipArgs,
+  messages: ZvecGrepMessages,
+  kind: RelationshipKind,
+  mode: ClientMode = DEFAULT_CLIENT_MODE,
+): BuiltCommand {
+  const platform = args.platform ?? "posix";
+  const root = assertAbsoluteRoot(args.root, messages, platform);
+  const quote = quoteFor(platform);
+  const symbol = relationshipSymbolOf(args.symbol, messages);
+  const parts: string[] = [
+    "zg",
+    `--${kind}`,
+    "--limit",
+    String(resolveLimit(args.limit, messages, DEFAULT_RELATIONSHIP_LIMIT)),
+  ];
+  for (const glob of singleOrList(args.globs, "globs", messages)) {
+    parts.push("--glob", quote(glob));
+  }
+  for (const glob of singleOrList(args.insensitiveGlobs, "insensitiveGlobs", messages)) {
+    parts.push("--iglob", quote(glob));
+  }
+  parts.push(modeFlag(mode), "--", quote(symbol), quote(root));
+  return assembled(parts, root, messages, platform);
 }

@@ -2,6 +2,32 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The deviations below are deliberate: version headings carry no release date (publish times are recorded by the registry — `npm view <package> time`), and a release may add sections beyond the standard six, such as `Not changed, deliberately` and `Earlier`.
 
+## 0.2.0
+
+### dsh 0.3.0-rc.3 宿主适配
+
+- **宿主支持窗口抬到 `^0.3.0-rc.3`。** `engines.dsh`、peer 依赖与 dev 钉版从 `0.2.3-alpha.4` 迁到 `0.3.0-rc.3`；cordis / schemastery 同步到 `4.2.1` / `3.20.1`；`@jayyuen66/dsh-plugin-shared` 下限声明到 `^0.3.6`。
+- **会话工作目录与来源字段。** 活动工作目录经共享 `sessionCwd` 读取 `ctx.workingDirectory.get(session)`，路由按 `origin === "subagent"` 判委派树；宿主 `SessionHeader.origin` 新增的 `rewind` 按非委派处理。
+- **工具与客户端契约复核。** 工具执行参数、并发安全声明、超时与 `presentCall` 按 rc.3 类型面通过；`tools.guard`、Typert Remote、客户端 slot / locale / configForms 无需结构变更。
+- **测试与构建面。** 仓内新增 `probe-install.mjs`；CI / 发布 workflow 同步到新宿主线并安装钉版 `zg 0.3.1`。
+
+### Added
+
+- **`zg_callers` / `zg_callees` 关系查询工具。** 对齐 zg 0.3.1 的 `--callers` / `--callees`：`symbol` 必填（trim 后 1–256 字符），`root` 可选，支持 `globs` / `insensitiveGlobs` 与 `limit`（默认 20，区间 1–50）；命令固定把旗标放在 `--` 前、符号与根放在 `--` 后。关系查询恒走 CLI 通道，不发放 grep/rg 配额；结果为空不证明关系不存在。
+- **`zg_index` 的 `graph` 三态与保存型扫描规则。** `graph` 省略保留已保存值、`true` 开启、`false` 关闭，已有索引改该位需 `rebuild=true`；`hidden` / `noIgnore` / `nestedGit` / `follow` 支持 `false` 显式发送 `--flag=false` 清除已保存值，省略则保留。
+- **`local/bekko-256-int8` 本地 embedding 与 `bekko` 后端。** 本地候选目录补齐 zg 0.3.1 的 12 枚模型（新增第 4 档后端，256 维 int8 ONNX），设置卡下拉与中英文案同步。
+- **agent 工具集指令与文案。** 路由段、工具描述与参数说明加入关系查询、图索引授权要求与空结果语义。
+- **zg 未发布 HEAD 兼容。** MCP 检索把 `globs` 与 `insensitiveGlobs` 合并为有序规则数组（上游 HEAD 删除 `insensitiveGlobs` 且 `deny_unknown_fields`，合计上限 128 项）；本地候选新增 `local/embeddinggemma-2`（768 维），远程候选新增 `qwen/qwen3.7-text-embedding-flash`（1024 维），并在 `allowRemoteEmbedding` 打开时放行 `http/<名称>` 自定义远程模型引用；`zg_index` 新增 `indexDir`、`ftsLang`、`ftsTokenizer`、`ftsFilters`、`autoCodeFilter`、`ftsExtraParams`，按 `zg --help index` 运行时能力探测（缓存 10 分钟）决定放行或点名拒绝；search-first 门禁读取 zg 全局 `workspaceStorage` 映射定位外置索引，并按 zg 版本最低索引版本（0.3.2+ 要求 `indexVersion >= 3`）。
+
+### Changed
+
+- **zg 版本下限抬到 `0.3.1`。** `lib/zg-version.ts` 的 `MINIMUM_ZG_VERSION` 由 `0.3.0` 改为 `0.3.1`；低于它的 zg 在下发命令前停住，避免把 `--graph` / 关系旗标交给不认识的旧版。
+- **索引清单判据文档同步。** `indexVersion >= 2` 与 `sourceRoot.recordedPath` 的判据在 README 与 `THIRD_PARTY_NOTICES.md` 中更正（旧文档仍写 `manifestVersion` / `rootPaths`）。
+
+### Docs
+
+- 两份 README、DETAIL、第三方声明与能力图同步五工具、图索引、关系查询、四档后端与 zg `0.3.1` 契约。
+
 ## 0.1.25
 
 ### alpha.4 宿主适配

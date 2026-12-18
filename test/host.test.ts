@@ -1,4 +1,4 @@
-// host.ts 集成测试：注册入口（0.1.7 隐式设置投影 + 页面策略 / 3 工具 / 规则段 / guard）
+// host.ts 集成测试：注册入口（0.1.7 隐式设置投影 + 页面策略 / 5 工具 / 规则段 / guard）
 // 与工具执行路径（经 mock shell 断言命令构造、文本透传、错误映射、沙箱事实、
 // stderr 降级提示），重建读取接口的两道锁（工作区白名单 + 目录存在），
 // 以及 search-first 门禁（真实 fs 临时索引目录 + 会话状态解锁）。
@@ -50,6 +50,7 @@ import {
   ZG_INDEX_DIR,
   ZG_MANIFEST_FILE,
   ZG_VERSION_COMMAND,
+  ZG_INDEX_HELP_COMMAND,
   DEFAULT_DAEMON_URL,
   SERVER_START_COMMAND,
   SERVER_STOP_COMMAND,
@@ -113,6 +114,9 @@ import type {
   RebuildStatusRequest,
   RebuildStatusResult,
 } from "../lib/rebuild-shape.ts";
+
+const RELATION_SYMBOL = "Class::method";
+const GREP_FOO_SRC = "grep -rn foo src";
 
 // 回统一处理那两条用例之间传话用的容器。用 const 数组而不是 let：require-hook 不允许测试文件里
 // 出现顶层可变声明，而这里要证的正是「上一条用例结束时被删掉」这条时序，与钩子无关。
@@ -325,12 +329,12 @@ describe("zg 版本下限门槛", () => {
     assert.equal(ctx.shell.versionProbeCalls[0]?.command, ZG_VERSION_COMMAND);
   });
 
-  it("三个工具与后台索引都先过这道门槛（规则只有一处）", async () => {
+  it("五个工具与后台索引都先过这道门槛（规则只有一处）", async () => {
     const root = ws();
     const ctx = makeCtx();
     ctx.shell.zgVersionResult = oldVersionRun("0.2.1");
     applyTo(ctx);
-    // 前台三条 + 工具/卡片共用的后台 spawn：每条都必须在**起 zg 之前**停住。
+    // 前台五个 + 工具/卡片共用的后台 spawn：每条都必须在**起 zg 之前**停住。
     await assert.rejects(
       () => toolOf(ctx, "zg_search").execute({ root, query: "hi" }, execOf(root)),
       /zg 版本过低/u,
@@ -346,6 +350,16 @@ describe("zg 版本下限门槛", () => {
       /zg 版本过低/u,
     );
     assert.equal(ctx.shell.resolveCalls.length, 0, "前台索引同样没过版本门槛");
+    await assert.rejects(
+      () => toolOf(ctx, "zg_callers").execute({ root, symbol: "foo" }, execOf(root)),
+      /zg 版本过低/u,
+    );
+    assert.equal(ctx.shell.resolveCalls.length, 0, "关系查询同样没过版本门槛");
+    await assert.rejects(
+      () => toolOf(ctx, "zg_callees").execute({ root, symbol: "foo" }, execOf(root)),
+      /zg 版本过低/u,
+    );
+    assert.equal(ctx.shell.resolveCalls.length, 0, "关系查询同样没过版本门槛");
     assert.equal(ctx.shell.startCalls.length, 0);
   });
 
@@ -524,6 +538,39 @@ describe("zg 版本下限门槛", () => {
     );
   });
 
+  it("0.3.2+ 下 v2 残留索引按无索引处理：zg_search 先探测版本再选通道", async () => {
+    const root = bareWs("v2-032");
+    makeIndexed(root);
+    const ctx = makeCtx();
+    ctx.shell.zgVersionResult = oldVersionRun("0.3.2");
+    applyTo(ctx);
+    ctx.shell.runResults.push(okRun("RESULT"));
+    const out = (await toolOf(ctx, "zg_search").execute({ root, query: "hi" }, execOf(root))) as {
+      text: string;
+    };
+    assert.equal(
+      ctx.shell.resolveCalls[0]?.command,
+      "zg --rg 'hi' --limit 10 --device 'auto' --mode auto",
+    );
+    assert.ok(out.text.startsWith(MESSAGES.zh.exhaustiveFallbackNote));
+    assert.equal(ctx.shell.versionProbeCalls.length, 1);
+  });
+
+  it("版本揭晓后清掉此前按未知版本写入的索引探测缓存", async () => {
+    const root = ws("version-probe-cache");
+    const ctx = makeCtx();
+    applyTo(ctx);
+    const grepExec = askExec("grep", root, root, { path: root });
+    assert.notEqual(guardOf(ctx)(grepExec), undefined, "版本未知时 v2 清单仍按旧下限认作有索引");
+    ctx.shell.zgVersionResult = oldVersionRun("0.3.2");
+    ctx.shell.runResults.push(okRun("RESULT"));
+    await toolOf(ctx, "zg_search").execute({ root, query: "hi" }, execOf(root));
+    assert.ok(
+      (ctx.shell.resolveCalls[0]?.command ?? "").startsWith("zg --rg"),
+      "0.3.2 探测完成后旧缓存必须清空，v2 清单应改走穷举通道",
+    );
+  });
+
   it("探测失败一律按「版本未知」放行，绝不拿读不懂的输出去拦真实用户", async () => {
     // 四种「探测不出来」：非零退出、形状不认识、v 前缀后带空格的畸形、stdout 空。
     // 「读不懂」与「太老」必须分开——混在一起就成了拿猜出来的版本去拦真实用户。
@@ -674,11 +721,11 @@ describe("官方用户确认（tools/pre-execute → ctx.approval）", () => {
     assert.equal(after.allow, true, "本会话已登记过的 root 不该再问");
   });
 
-  it("三个 zg 工具都问；别家工具一个字都不拦", async () => {
+  it("五个 zg 工具都问；别家工具一个字都不拦", async () => {
     const ctx = makeCtx();
     applyTo(ctx, { requireApprovalForExplicitRoot: true });
     const { parent, child } = askTree();
-    const toolNames = ["zg_search", "zg_index", "zg_status"];
+    const toolNames = ["zg_search", "zg_index", "zg_status", "zg_callers", "zg_callees"];
     const toolVerdicts = await allowVerdicts(
       ctx,
       toolNames.map((tool) => ({ name: tool, root: parent, cwd: child })),
@@ -780,30 +827,65 @@ describe("host.apply 注册面", () => {
     assert.equal(ctx.configureCalls[0].owner, ctx.fiber);
   });
 
-  it("注册 3 个工具且名称正确、root 可省略、confirm 必填", () => {
+  it("注册 5 个工具且名称正确、root 可省略、confirm/symbol 必填", () => {
     const ctx = makeCtx();
     applyTo(ctx);
     const names = ctx.toolsRegistered.map((tool) => tool.name).toSorted();
-    assert.deepEqual(names, ["zg_index", "zg_search", "zg_status"]);
+    assert.deepEqual(names, ["zg_callees", "zg_callers", "zg_index", "zg_search", "zg_status"]);
     const search = toolOf(ctx, "zg_search");
     const index = toolOf(ctx, "zg_index");
+    const requiredOf = (name: string): string[] => {
+      const list = toolOf(ctx, name).parameters["required"];
+      return Array.isArray(list)
+        ? list.filter((entry): entry is string => typeof entry === "string")
+        : [];
+    };
     assert.notDeepEqual(search.parameters["required"], ["root"]);
-    const requiredList = Array.isArray(index.parameters["required"])
-      ? index.parameters["required"].filter((entry): entry is string => typeof entry === "string")
-      : [];
-    assert.deepEqual(requiredList, ["confirm"]);
+    assert.deepEqual(requiredOf("zg_index"), ["confirm"]);
     assert.ok(index.description.includes("confirm"));
+    // 关系查询的 symbol 必填，root 可省略；graph 在索引参数表里且是布尔类型。
+    for (const relation of ["zg_callers", "zg_callees"]) {
+      assert.deepEqual(requiredOf(relation), ["symbol"]);
+      assert.match(toolOf(ctx, relation).description, /graph support is disabled/u);
+    }
+    const indexProps = index.parameters["properties"] as Record<
+      string,
+      { type?: unknown; description?: unknown }
+    >;
+    assert.equal(indexProps["graph"]?.type, "boolean");
+
+    const graphDescription = indexProps["graph"].description;
+
+    assert.ok(
+      typeof graphDescription === "string" && graphDescription.length > 0,
+      "graph 参数需要模型可见说明",
+    );
+    const relationProps = toolOf(ctx, "zg_callers").parameters["properties"] as Record<
+      string,
+      { type?: unknown; description?: unknown }
+    >;
+    assert.deepEqual(Object.keys(relationProps).toSorted(), [
+      "globs",
+      "insensitiveGlobs",
+      "limit",
+      "root",
+      "symbol",
+    ]);
+    assert.equal(relationProps["symbol"]?.type, "string");
+    assert.equal(relationProps["limit"]?.type, "integer");
   });
 
-  it("三个工具都声明调用态卡片：标题取参数、类别各自对路", () => {
+  it("五个工具都声明调用态卡片：标题取参数、类别各自对路", () => {
     // 判据来自「不声明会怎样」：宿主回落到默认卡片（标题=工具名、没有类别图标），
-    // 三个工具在时间线上长得一模一样。期望表独立写死，不从实现派生。
+    // 五个工具在时间线上长得一模一样。期望表独立写死，不从实现派生。
     const ctx = makeCtx();
     applyTo(ctx);
     const expectations = new Map<string, string>([
       ["zg_search", "search"],
       ["zg_index", "other"],
       ["zg_status", "read"],
+      ["zg_callers", "search"],
+      ["zg_callees", "search"],
     ]);
     for (const [name, kind] of expectations) {
       const presenter = toolOf(ctx, name).presentCall;
@@ -840,6 +922,13 @@ describe("host.apply 注册面", () => {
     );
     // 没有检索词但有 root 时用 root；全都没有才回落到工具名。
     assert.equal(toolOf(ctx, "zg_search").presentCall?.({ root: "/tmp/ws" }).title, "/tmp/ws");
+    // 关系查询的标题取 symbol；缺失或非字符串回落工具名。
+    assert.equal(
+      toolOf(ctx, "zg_callers").presentCall?.({ symbol: RELATION_SYMBOL }).title,
+      RELATION_SYMBOL,
+    );
+    assert.equal(toolOf(ctx, "zg_callers").presentCall?.({ symbol: 42 }).title, "zg_callers");
+    assert.equal(toolOf(ctx, "zg_callees").presentCall?.({}).title, "zg_callees");
     // 参数缺失或类型不对时回落工具名，不能抛、也不能把 [object Object] 画到卡片上。
     assert.equal(toolOf(ctx, "zg_search").presentCall?.({}).title, "zg_search");
     assert.equal(toolOf(ctx, "zg_search").presentCall?.({ query: { a: 1 } }).title, "zg_search");
@@ -855,17 +944,19 @@ describe("host.apply 注册面", () => {
     }
   });
 
-  it("三个工具的并发分类器：检索/状态并行，建索引串行", () => {
+  it("五个工具的并发分类器：检索/关系/状态并行，建索引串行", () => {
     // 期望表独立写死（不从实现派生）。rc.2 起宿主按 `isConcurrencySafe` 决定同批工具串行
     // 还是并行，**只认恰好 true**，未声明一律 exclusive，所以「声明了没有」与「声明成什么」
     // 是两件都要钉的事。
-    // 判据是「并行会不会改变可观察结果」：zg_search / zg_status 只读索引与文件；
-    // zg_index 真删真建 `.zvec-grep/`，而本包为它维护索引存在性探测缓存与 search-first
-    // 配额账本（RootLedger），并行时后落定的一次会把前一次的探测结论写成过期值。
+    // 判据是「并行会不会改变可观察结果」：zg_search / zg_status / zg_callers / zg_callees
+    // 只读索引与文件；zg_index 真删真建 `.zvec-grep/`，而本包为它维护索引存在性探测缓存与
+    // search-first 配额账本（RootLedger），并行时后落定的一次会把前一次的探测结论写成过期值。
     const expected = new Map([
       ["zg_search", true],
       ["zg_status", true],
       ["zg_index", false],
+      ["zg_callers", true],
+      ["zg_callees", true],
     ]);
     const ctx = makeCtx();
     applyTo(ctx);
@@ -882,7 +973,7 @@ describe("host.apply 注册面", () => {
     );
   });
 
-  it("三个工具都声明工具级墙钟预算，且预算覆盖各自的内部最坏路径", () => {
+  it("五个工具都声明工具级墙钟预算，且预算覆盖各自的内部最坏路径", () => {
     // 期望值独立写死（不从被测算的实现派生）：这些是**默认部署**下的内部超时与重建
     // 等待上限，与 schema 的 .default() 同值，但这里不读 schema —— 读实现就等于自证。
     // 余量一分钟：内层超时恰好等于宿主 shell 上限时（zg_index 就是这一格），
@@ -899,6 +990,8 @@ describe("host.apply 注册面", () => {
       ["zg_search", SEARCH_MS * 2 + REBUILD_WAIT_MS + MARGIN_MS],
       ["zg_status", STATUS_MS * 2 + REBUILD_WAIT_MS + MARGIN_MS],
       ["zg_index", INDEX_MS + MARGIN_MS],
+      ["zg_callers", SEARCH_MS * 2 + REBUILD_WAIT_MS + MARGIN_MS],
+      ["zg_callees", SEARCH_MS * 2 + REBUILD_WAIT_MS + MARGIN_MS],
     ]);
     const ctx = makeCtx();
     applyTo(ctx);
@@ -941,6 +1034,7 @@ describe("host.apply 注册面", () => {
     applyTo(ctx);
     const search = toolOf(ctx, "zg_search").parameters["properties"] as Record<string, unknown>;
     const index = toolOf(ctx, "zg_index").parameters["properties"] as Record<string, unknown>;
+    const callers = toolOf(ctx, "zg_callers").parameters["properties"] as Record<string, unknown>;
     for (const name of ["globs", "insensitiveGlobs", "fileTypes", "excludedFileTypes"]) {
       for (const [tool, props] of [
         ["zg_search", search],
@@ -950,6 +1044,14 @@ describe("host.apply 注册面", () => {
         assert.ok(Array.isArray(node.oneOf) && node.oneOf.length === 2, `${tool}.${name} 缺 oneOf`);
         assert.equal(node.anyOf, undefined, `${tool}.${name} 不该用宿主不收的 anyOf`);
       }
+    }
+    for (const name of ["globs", "insensitiveGlobs"]) {
+      const node = callers[name] as { oneOf?: unknown; anyOf?: unknown };
+      assert.ok(
+        Array.isArray(node.oneOf) && node.oneOf.length === 2,
+        `zg_callers.${name} 缺 oneOf`,
+      );
+      assert.equal(node.anyOf, undefined, `zg_callers.${name} 不该用宿主不收的 anyOf`);
     }
     const ignoreFiles = index["ignoreFiles"] as { oneOf?: unknown };
     assert.ok(Array.isArray(ignoreFiles.oneOf), "index.ignoreFiles 也接受单值");
@@ -997,7 +1099,7 @@ describe("host.apply 注册面", () => {
     applyTo(ctx);
     // services 里没有 skills ⇒ ctx.get("skills") 回 undefined，装配不许因此失败。
     assert.equal(ctx.sections.length, 1);
-    assert.equal(ctx.toolsRegistered.length, 3);
+    assert.equal(ctx.toolsRegistered.length, 5);
   });
 
   it("注册 guard（透传 zgGuard）", () => {
@@ -1034,7 +1136,7 @@ describe("host.apply 注册面", () => {
     applyTo(ctx);
     assert.ok(ctx.services["zvecGrepRebuild"] !== undefined);
     assert.deepEqual(ctx.routes, []);
-    assert.equal(ctx.toolsRegistered.length, 3);
+    assert.equal(ctx.toolsRegistered.length, 5);
   });
 
   it("某个宿主服务不完整时 apply 直接抛错（fail-fast）", () => {
@@ -1789,18 +1891,22 @@ describe("zg_index / zg_status 执行", () => {
     });
   });
 
-  it("hfEndpoint 传给三个工具与 rebuild", async () => {
+  it("hfEndpoint 传给五个工具与 rebuild", async () => {
     const ctx = makeCtx();
     ctx.settingsValue["hfEndpoint"] = "https://modelscope.cn/models/";
     applyTo(ctx);
     const wanted = { HF_ENDPOINT: MODELSCOPE_MIRROR };
-    ctx.shell.runResults.push(okRun(), okRun(), okRun());
+    ctx.shell.runResults.push(okRun(), okRun(), okRun(), okRun(), okRun());
     await toolOf(ctx, "zg_index").execute({ root, confirm: true }, execOf(root));
     await toolOf(ctx, "zg_search").execute({ root, query: "hi" }, execOf(root));
     await toolOf(ctx, "zg_status").execute({ root }, execOf(root));
+    await toolOf(ctx, "zg_callers").execute({ root, symbol: "fn" }, execOf(root));
+    await toolOf(ctx, "zg_callees").execute({ root, symbol: "fn" }, execOf(root));
     assert.deepEqual(ctx.shell.resolveCalls[0]?.env, wanted);
     assert.deepEqual(ctx.shell.resolveCalls[1]?.env, wanted);
     assert.deepEqual(ctx.shell.resolveCalls[2]?.env, wanted);
+    assert.deepEqual(ctx.shell.resolveCalls[3]?.env, wanted);
+    assert.deepEqual(ctx.shell.resolveCalls[4]?.env, wanted);
     const started = await startJob(ctx, root);
     const spec = ctx.shell.startCalls[0] as { env?: Record<string, string> };
     assert.deepEqual(spec.env, wanted);
@@ -1997,6 +2103,98 @@ describe("zg_index / zg_status 执行", () => {
     assert.equal(seen[0]?.session?.id, "sess-1");
     assert.equal(ctx.shell.resolveCalls[0]?.sandboxPolicy, policy);
   });
+
+  it("zg_index graph 与显式 false 扫描规则：三态旗标原样透传，省略时一个都不发", async () => {
+    const ctx = makeCtx();
+    applyTo(ctx);
+    ctx.shell.runResults.push(okRun("I1"), okRun("I2"), okRun("I3"));
+    await toolOf(ctx, "zg_index").execute(
+      {
+        root,
+        confirm: true,
+        rebuild: true,
+        graph: true,
+        hidden: false,
+        noIgnore: false,
+        nestedGit: false,
+        follow: false,
+      },
+      execOf(root),
+    );
+    const first = String(ctx.shell.resolveCalls[0]?.command);
+    assert.ok(first.includes("--rebuild --graph"), first);
+    assert.ok(first.includes("--hidden=false --no-ignore=false --nested-git=false"), first);
+    assert.ok(first.includes("--follow=false"), first);
+    // 省略全部保存型旗标 ⇒ 保留 zg 已保存设置，一个都不发。
+    await toolOf(ctx, "zg_index").execute({ root, confirm: true }, execOf(root));
+    const omitted = String(ctx.shell.resolveCalls[1]?.command);
+    assert.doesNotMatch(omitted, /--graph|--hidden|--no-ignore|--nested-git|--follow/u);
+    // graph=false 显式关闭也必须带 `=false`，而不是静默省略。
+    await toolOf(ctx, "zg_index").execute({ root, confirm: true, graph: false }, execOf(root));
+    const disabled = String(ctx.shell.resolveCalls[2]?.command);
+    assert.ok(disabled.includes("--graph=false"), disabled);
+    assert.ok(!disabled.includes("--graph "), disabled);
+  });
+
+  it("zg_index 的 graph 类型错即拒；drop 与 graph 互斥点名拒绝", async () => {
+    const ctx = makeCtx();
+    applyTo(ctx);
+    await assert.rejects(
+      () => toolOf(ctx, "zg_index").execute({ root, confirm: true, graph: "true" }, execOf(root)),
+      /graph 必须是布尔值/u,
+    );
+    await assert.rejects(
+      () =>
+        toolOf(ctx, "zg_index").execute(
+          { root, confirm: true, drop: true, graph: true },
+          execOf(root),
+        ),
+      /drop 与这些索引侧参数互斥[\s\S]*graph/u,
+    );
+    assert.equal(ctx.shell.resolveCalls.length, 0);
+  });
+
+  it("zg_callers / zg_callees 构造关系命令：symbol 必填、limit 默认 20、root 可省略", async () => {
+    const ctx = makeCtx();
+    applyTo(ctx);
+    ctx.shell.runResults.push(okRun("CALLERS"), okRun("CALLEES"));
+    const out = await toolOf(ctx, "zg_callers").execute(
+      {
+        root,
+        symbol: "  Class::method  ",
+        globs: ["src/**"],
+        insensitiveGlobs: "DOC/**",
+        limit: 7,
+      },
+      execOf(root),
+    );
+    assert.match((out as { text: string }).text, /^CALLERS/u);
+    assert.equal(
+      ctx.shell.resolveCalls[0]?.command,
+      `zg --callers --limit 7 --glob 'src/**' --iglob 'DOC/**' --mode auto -- '${RELATION_SYMBOL}' '${root}'`,
+    );
+    assert.equal(ctx.shell.resolveCalls[0].workdir, root);
+    await toolOf(ctx, "zg_callees").execute({ symbol: "foo" }, execOf(root));
+    assert.equal(
+      ctx.shell.resolveCalls[1]?.command,
+      `zg --callees --limit 20 --mode auto -- 'foo' '${root}'`,
+    );
+    assert.equal(ctx.shell.resolveCalls[1].workdir, root);
+    // 必填与校验：缺 symbol 在 required 层拒绝；空白 / 超长在 cli 层拒绝。
+    await assert.rejects(
+      () => toolOf(ctx, "zg_callers").execute({ root }, execOf(root)),
+      /缺少必填参数 symbol/u,
+    );
+    await assert.rejects(
+      () => toolOf(ctx, "zg_callers").execute({ root, symbol: "   " }, execOf(root)),
+      /symbol 必填/u,
+    );
+    await assert.rejects(
+      () => toolOf(ctx, "zg_callers").execute({ root, symbol: "x".repeat(257) }, execOf(root)),
+      /symbol 超过 256 字符上限/u,
+    );
+    assert.equal(ctx.shell.resolveCalls.length, 2, "拒绝发生在命令构造前");
+  });
 });
 
 function policyOf(root: string): {
@@ -2020,6 +2218,29 @@ function trackPolicy(
   };
   return { policy, seen };
 }
+
+describe("关系查询：会话沙箱策略与配额隔离", () => {
+  it("关系查询带会话 sandboxPolicy，且成功不发放 grep/rg 配额", async () => {
+    const gateRoot = tempDir("zvec-grep-rel-gate-");
+    makeIndexed(gateRoot);
+    const gateCtx = makeCtx();
+    applyTo(gateCtx);
+    const { policy, seen } = trackPolicy(gateCtx, gateRoot);
+    gateCtx.shell.runResults.push(okRun("CALLERS"));
+    await toolOf(gateCtx, "zg_callers").execute(
+      { root: gateRoot, symbol: "foo" },
+      execOf(gateRoot),
+    );
+    assert.equal(seen.length, 1);
+    assert.equal(gateCtx.shell.resolveCalls[0]?.sandboxPolicy, policy);
+    const reason = guardOf(gateCtx)({
+      name: "bash",
+      arguments: { command: GREP_FOO_SRC },
+      agent: { session: { id: "sess-rel", header: { cwd: gateRoot } } },
+    });
+    assert.notEqual(reason, undefined, "关系查询不发放配额，grep 仍应被拒绝");
+  });
+});
 
 // ── 沙箱策略随会话下发（issue #4）──
 //
@@ -3181,7 +3402,7 @@ describe("zvec-grep 行级 config 与 required 校验", () => {
     assert.equal(
       guardOf(ctx)({
         name: "bash",
-        arguments: { command: "grep -rn foo src" },
+        arguments: { command: GREP_FOO_SRC },
         agent: { session: { id: "sess-1", header: { cwd: root } } },
       }),
       undefined,
@@ -3506,6 +3727,23 @@ describe("索引探测缓存 createIndexProbeCache", () => {
     );
   });
 
+  it("clear：清空全部目录条目，下一击全部重新真探", () => {
+    const probed: string[] = [];
+    const cached = createIndexProbeCache(
+      (dir) => {
+        probed.push(dir);
+        return true;
+      },
+      () => 1000,
+    );
+    assert.equal(cached("/a"), true);
+    assert.equal(cached("/b"), true);
+    cached.clear();
+    assert.equal(cached("/a"), true);
+    assert.equal(cached("/b"), true);
+    assert.deepEqual(probed, ["/a", "/b", "/a", "/b"]);
+  });
+
   it("默认参数分支：不传时钟/时长/容量时用 Date.now + 60s + 32 条（生产接线形态）", () => {
     const probed: string[] = [];
     const cached = createIndexProbeCache((dir) => {
@@ -3540,7 +3778,7 @@ describe("工具 render 全性", () => {
     applyTo(ctx);
     const circular: Record<string, unknown> = { text: undefined };
     circular["self"] = circular;
-    for (const name of ["zg_search", "zg_index", "zg_status"]) {
+    for (const name of ["zg_search", "zg_index", "zg_status", "zg_callers", "zg_callees"]) {
       const blocks = renderOf(ctx, name)({}, circular);
       assert.equal(blocks.length, 1);
       assert.ok(typeof blocks[0]?.text === "string" && blocks[0].text.length > 0);
@@ -3631,7 +3869,7 @@ describe("search-first 门禁", () => {
     const guard = setup();
     const reason = guard({
       name: "bash",
-      arguments: { command: "grep -rn foo src" },
+      arguments: { command: GREP_FOO_SRC },
       agent: agent(),
     });
     if (reason === undefined) {
@@ -3856,6 +4094,34 @@ describe("search-first 门禁", () => {
       guardOf(ctx)({ name: "bash", arguments: { command: "grep foo" }, agent: agent() }),
       undefined,
       "空引用不得被当成「关掉门禁」",
+    );
+  });
+
+  it("0.3.2 + v2 残留索引：pre-execute 先探测版本，首次 grep 门禁放行", async () => {
+    const root = tempDir("zvec-grep-gate-v2-032-");
+    makeIndexed(root);
+    const localCtx = makeCtx();
+    localCtx.shell.zgVersionResult = oldVersionRun("0.3.2");
+    applyTo(localCtx);
+    const exec = askExec("bash", undefined, root, { command: "grep foo" });
+    const { allow } = await preExecuteOf(localCtx, exec);
+    assert.equal(allow, true);
+    assert.equal(localCtx.shell.versionProbeCalls.length, 1, "pre-execute 应预热版本");
+    assert.equal(guardOf(localCtx)(exec), undefined, "0.3.2 下 v2 残留索引不应拦住首次 grep");
+
+    const newer = tempDir("zvec-grep-gate-v3-032-");
+    mkdirSync(path.join(newer, ZG_INDEX_DIR), { recursive: true });
+    writeFileSync(
+      path.join(newer, ZG_INDEX_DIR, ZG_MANIFEST_FILE),
+      JSON.stringify({
+        sourceRoot: { recordedPath: newer, recordedUsername: "tester" },
+        indexVersion: 3,
+      }),
+    );
+    assert.notEqual(
+      guardOf(localCtx)(askExec("bash", undefined, newer, { command: "grep foo" })),
+      undefined,
+      "0.3.2 下 v3 索引仍应触发 search-first 门禁",
     );
   });
 
@@ -5049,6 +5315,20 @@ describe("重建期检索通道", () => {
     const out = await pending;
     assert.match((out as { text: string }).text, /^AFTER/u);
     // 两次结果都被消费掉才说明「锁忙 → 等 → 重试」整条路真的走过一遍。
+    assert.equal(ctx.shell.runResults.length, 0, "重试那一次应当把第二条结果也用掉");
+  });
+
+  it("同根正在重建：关系查询同样等其落定后自动重试一次", async () => {
+    const ctx = makeCtx();
+    applyTo(ctx);
+    const root = ws();
+    const started = await rebuildInFlight(ctx, root);
+    ctx.shell.runResults.push(lockBusyRun(), okRun("AFTER-REL"));
+    const pending = toolOf(ctx, "zg_callers").execute({ root, symbol: "foo" }, execOf(root));
+    await microTicks(8);
+    await started.release();
+    const out = await pending;
+    assert.match((out as { text: string }).text, /^AFTER-REL/u);
     assert.equal(ctx.shell.runResults.length, 0, "重试那一次应当把第二条结果也用掉");
   });
 
@@ -6699,5 +6979,151 @@ describe("传输判定与 MCP lane", () => {
       /device 参数仅 CLI 传输消费/u,
     );
     vi.unstubAllGlobals();
+  });
+});
+
+describe("zg 索引参数能力探测（未发布 HEAD 的 --index-dir 与 FTS 选项）", () => {
+  const HEAD_INDEX_HELP = [
+    "Usage:",
+    "  zg --index [root] [options]",
+    "",
+    "Index options:",
+    "  --index-dir <DIR>                 Save the full workspace storage directory",
+    "  --fts-lang <name>                  Expand an FTS language preset",
+    "  --fts-tokenizer <name>             Native tokenizer name for this workspace",
+    "  --fts-filter <filters>             Ordered comma-separated native filters",
+    "  --no-auto-code-filter              Skip automatic insertion of the code filter",
+    "  --fts-extra-params <json>           JSON object of analysis parameters",
+  ].join("\n");
+
+  it("help 声明支持时放行并透传，同时记录一次 zg --help index 探测", async () => {
+    const ctx = makeCtx();
+    applyTo(ctx);
+    ctx.shell.zgIndexHelpResult = {
+      exitCode: 0,
+      stdout: { text: HEAD_INDEX_HELP },
+      stderr: { text: "" },
+    };
+    const root = ws("fts-head");
+    ctx.shell.runResults.push({
+      exitCode: 0,
+      stdout: { text: "indexed" },
+      stderr: { text: "" },
+    });
+    await toolOf(ctx, "zg_index").execute(
+      { root, confirm: true, ftsLang: "zh", autoCodeFilter: false },
+      execOf(root),
+    );
+    assert.equal(ctx.shell.indexHelpCalls.length, 1);
+    assert.equal(ctx.shell.indexHelpCalls[0]?.command, ZG_INDEX_HELP_COMMAND);
+    const call = ctx.shell.resolveCalls.find((row) => row.command.startsWith(INDEX_COMMAND_PREFIX));
+    assert.match(call?.command ?? "", /--fts-lang 'zh' --no-auto-code-filter/u);
+  });
+
+  it("无自定义 HF 端点时探测不附加 env，仍按 help 放行", async () => {
+    const ctx = makeCtx();
+    applyTo(ctx, { hfEndpoint: "" });
+    ctx.shell.zgIndexHelpResult = {
+      exitCode: 0,
+      stdout: { text: HEAD_INDEX_HELP },
+      stderr: { text: "" },
+    };
+    const root = ws("fts-no-env");
+    ctx.shell.runResults.push({ exitCode: 0, stdout: { text: "indexed" }, stderr: { text: "" } });
+    await toolOf(ctx, "zg_index").execute({ root, confirm: true, ftsLang: "zh" }, execOf(root));
+    assert.equal(ctx.shell.indexHelpCalls.length, 1);
+    assert.equal(ctx.shell.indexHelpCalls[0]?.env, undefined);
+  });
+
+  it("旧 zg 的 help 不含新旗标：构造期点名拒绝，不起索引进程", async () => {
+    const ctx = makeCtx();
+    applyTo(ctx);
+    const root = ws("fts-old");
+    await assert.rejects(
+      () => toolOf(ctx, "zg_index").execute({ root, confirm: true, ftsLang: "zh" }, execOf(root)),
+      /当前安装的 zg 不支持 --fts-lang/u,
+    );
+    assert.equal(ctx.shell.indexHelpCalls.length, 1);
+    assert.equal(
+      ctx.shell.resolveCalls.some((row) => row.command.startsWith(INDEX_COMMAND_PREFIX)),
+      false,
+    );
+  });
+
+  it("help 探测执行器抛错或退出非零：回落全不支持并点名拒绝新参数", async () => {
+    const ctxThrow = makeCtx();
+    applyTo(ctxThrow);
+    ctxThrow.shell.indexHelpProbeThrows = true;
+    const rootThrow = ws("fts-probe-throw");
+    await assert.rejects(
+      () =>
+        toolOf(ctxThrow, "zg_index").execute(
+          { root: rootThrow, confirm: true, ftsLang: "zh" },
+          execOf(rootThrow),
+        ),
+      /当前安装的 zg 不支持 --fts-lang/u,
+    );
+    assert.equal(ctxThrow.shell.indexHelpCalls.length, 1);
+
+    const ctxExit = makeCtx();
+    applyTo(ctxExit);
+    ctxExit.shell.zgIndexHelpResult = {
+      exitCode: 1,
+      stdout: { text: "" },
+      stderr: { text: "unknown subcommand" },
+    };
+    const rootExit = ws("fts-probe-exit");
+    await assert.rejects(
+      () =>
+        toolOf(ctxExit, "zg_index").execute(
+          { root: rootExit, confirm: true, ftsLang: "zh" },
+          execOf(rootExit),
+        ),
+      /当前安装的 zg 不支持 --fts-lang/u,
+    );
+    assert.equal(ctxExit.shell.indexHelpCalls.length, 1);
+  });
+
+  it("探测带已认领的 daemon token，且 TTL 内复用能力缓存不重复探测", async () => {
+    stubDaemonFetch([{ text: HIT_A, isError: false }]);
+    const ctx = makeCtx();
+    applyTo(ctx, { transport: "mcp" });
+    ctx.shell.serverReadyAutoFlip = true;
+    ctx.shell.runResults.push(okRun(SERVER_READY_OUTPUT));
+    const root = ws("fts-token");
+    await toolOf(ctx, "zg_search").execute({ root, query: "hi", rg: false }, execOf(root));
+    ctx.shell.zgIndexHelpResult = {
+      exitCode: 0,
+      stdout: { text: HEAD_INDEX_HELP },
+      stderr: { text: "" },
+    };
+    ctx.shell.runResults.push(okRun("indexed"), okRun("indexed"));
+    await toolOf(ctx, "zg_index").execute({ root, confirm: true, ftsLang: "zh" }, execOf(root));
+    await toolOf(ctx, "zg_index").execute({ root, confirm: true, ftsLang: "en" }, execOf(root));
+    assert.equal(ctx.shell.indexHelpCalls.length, 1, "TTL 内能力缓存只探测一次");
+    assert.match(
+      ctx.shell.indexHelpCalls[0]?.env?.["ZVEC_GREP_SERVER_TOKEN"] ?? "",
+      /^[0-9a-f]{48}$/u,
+      "探测请求要带 daemon token",
+    );
+    vi.unstubAllGlobals();
+  });
+
+  it("后台索引带新索引参数：探测能力并把旗标带进后台命令", async () => {
+    const ctx = makeCtx();
+    applyTo(ctx);
+    ctx.shell.zgIndexHelpResult = {
+      exitCode: 0,
+      stdout: { text: HEAD_INDEX_HELP },
+      stderr: { text: "" },
+    };
+    const root = bareWs("bg-fts");
+    await toolOf(ctx, "zg_index").execute(
+      { root, confirm: true, background: true, ftsLang: "zh" },
+      execOf(root),
+    );
+    assert.equal(ctx.shell.indexHelpCalls.length, 1);
+    const call = ctx.shell.resolveCalls.find((row) => row.command.startsWith(INDEX_COMMAND_PREFIX));
+    assert.match(call?.command ?? "", /--fts-lang 'zh'/u);
   });
 });

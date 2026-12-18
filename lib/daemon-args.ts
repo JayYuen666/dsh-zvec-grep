@@ -13,10 +13,16 @@
 //      「不刷新」会静默变成后台刷新）；
 //   3. device：MCP 检索面没有这一位（模型池在 daemon 侧），显式传入直接拒绝——本包不
 //      静默丢参数。
+//   4. globs：上游 HEAD 的 SearchInput 为 deny_unknown_fields 且删除了 insensitiveGlobs，
+//      globs 只收有序规则数组 `{pattern, caseInsensitive}[]`（v0.3.1 已支持同一形状，
+//      且 globs 为规则数组时忽略 insensitiveGlobs）。故本包把 globs 与 insensitiveGlobs
+//      合并成一条有序规则列表发给 `globs`，不再发送 `insensitiveGlobs`；两者合计仍受
+//      上游 maxItems=128 约束。
 // 文件类型位与 CLI 同名同义：SearchInput.file_types 的上游原文是「Ripgrep type names,
 // such as ts, py, h or cpp」——与 CLI `--type` 同一维度；includedFormats 是另一个维度
 // （文件名推断的格式，如 rust/markdown），与本包 fileTypes 参数无关。
 
+import { fill } from "./messages.ts";
 import type { ZvecGrepMessages } from "./messages.ts";
 import type { SearchArgs } from "./cli.ts";
 import { boolOf, previewOf, refreshOf, resolveLimit, symbolTypesOf } from "./cli.ts";
@@ -75,12 +81,22 @@ function pushFilters(
   messages: ZvecGrepMessages,
 ): void {
   const globs = singleOrList(args.globs, "globs", messages);
-  if (globs.length > 0) {
-    mapped["globs"] = globs;
-  }
   const insensitive = singleOrList(args.insensitiveGlobs, "insensitiveGlobs", messages);
-  if (insensitive.length > 0) {
-    mapped["insensitiveGlobs"] = insensitive;
+  const rules = [
+    ...globs.map((pattern) => ({ pattern, caseInsensitive: false })),
+    ...insensitive.map((pattern) => ({ pattern, caseInsensitive: true })),
+  ];
+  if (rules.length > 128) {
+    throw new TypeError(
+      fill(messages.tooManyItems, {
+        name: "globs + insensitiveGlobs",
+        maxItems: 128,
+        actual: rules.length,
+      }),
+    );
+  }
+  if (rules.length > 0) {
+    mapped["globs"] = rules;
   }
   const fileTypes = singleOrList(args.fileTypes, "fileTypes", messages);
   if (fileTypes.length > 0) {

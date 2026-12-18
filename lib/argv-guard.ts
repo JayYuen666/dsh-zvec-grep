@@ -1,7 +1,7 @@
 // lib/argv-guard.ts —— 交给 `zg` 的 argv 的**唯一一道校验**：转义、规模上限、默认排除片段。
 //
 // 为什么从 lib/cli.ts 拆出来：这三族东西共同回答一个问题——「这串用户可控输入能不能
-// 进最终命令」。它们被本包三个命令构造器（search/index/status）与两条工具的生产路径
+// 进最终命令」。它们被本包四个命令构造器（search/index/status/relationship）与工具的生产路径
 // 逐条消费，判据本身与「命令长什么样」无关，故与 cli.ts 分家；此前 export 只因单测也按
 // 这层边界取用，`fallow --production` 因此把它们判成「只被测试养着的导出」。
 //
@@ -39,6 +39,8 @@ export const MAX_FILTER_CHARS = 1024;
  * 同一道闸，免得同一份入参因传输不同而一收一拒。
  */
 export const MAX_TIME_CHARS = 128;
+/** 关系查询符号名上限：与上游 0.3.1 `RelationshipInput.symbol` 的 `maxLength` 一致。 */
+export const MAX_SYMBOL_CHARS = 256;
 
 /**
  * 单引号转义（实现已收进 shared `lib/cli-safety`）。

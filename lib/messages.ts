@@ -22,6 +22,10 @@ export interface ZvecGrepMessages {
   readonly indexToolDescription: string;
   /** zg_status 的 description。 */
   readonly statusToolDescription: string;
+  /** zg_callers 的 description。 */
+  readonly callersToolDescription: string;
+  /** zg_callees 的 description。 */
+  readonly calleesToolDescription: string;
 
   // ── 工具参数说明（模型可见）──────────────────────────────────────────────────
   /** zg_search 的 root。 */
@@ -30,6 +34,8 @@ export interface ZvecGrepMessages {
   readonly rootIndexDescription: string;
   /** zg_status 的 root。 */
   readonly rootStatusDescription: string;
+  /** zg_callers / zg_callees 的 root。 */
+  readonly rootRelationshipDescription: string;
   readonly queryDescription: string;
   readonly queriesDescription: string;
   readonly ftsDescription: string;
@@ -67,6 +73,11 @@ export interface ZvecGrepMessages {
   readonly confirmDescription: string;
   readonly embeddingDescription: string;
   readonly rebuildDescription: string;
+  readonly graphDescription: string;
+  /** zg_callers / zg_callees 的 symbol。 */
+  readonly symbolDescription: string;
+  /** zg_callers / zg_callees 的 limit。 */
+  readonly relationshipLimitDescription: string;
   readonly dropDescription: string;
   readonly ignoreFilesDescription: string;
   readonly excludeSecretsDescription: string;
@@ -76,6 +87,12 @@ export interface ZvecGrepMessages {
   readonly maxFileSizeBytesDescription: string;
   readonly followDescription: string;
   readonly embeddingConcurrencyDescription: string;
+  readonly indexDirDescription: string;
+  readonly ftsLangDescription: string;
+  readonly ftsTokenizerDescription: string;
+  readonly ftsFiltersDescription: string;
+  readonly autoCodeFilterDescription: string;
+  readonly ftsExtraParamsDescription: string;
 
   // ── systemPrompt 注入段 + skill 正文 ───────────────────────────────────────
   /** 工作区检索规则**全文**：注册成虚拟 skill 的正文，模型按需加载。
@@ -294,6 +311,8 @@ export interface ZvecGrepMessages {
   /** 非字符串数组：`{name}`。 */
   readonly mustBeStringArray: string;
   readonly mustBeStringOrArray: string;
+  /** 非纯 JSON 对象：`{name}`、`{received}`。 */
+  readonly mustBeJsonObject: string;
   /** 数组超条数：`{name}`、`{maxItems}`、`{actual}`。 */
   readonly tooManyItems: string;
   /** 数组含非字符串项：`{name}`、`{received}`。 */
@@ -304,6 +323,8 @@ export interface ZvecGrepMessages {
   readonly tooManyQueryRoutes: string;
   /** zg_search 一条路由都没有。 */
   readonly searchNeedsQuery: string;
+  /** 关系查询缺 symbol 或为空白。 */
+  readonly symbolRequired: string;
   /** 穷举模式缺 pattern：`{name}`。 */
   readonly exhaustiveNeedsPattern: string;
   /** 穷举模式收到索引侧参数：`{names}`。 */
@@ -328,6 +349,10 @@ export interface ZvecGrepMessages {
   readonly intWithReceived: string;
   /** 整数旗标：`{name}`、`{min}`。 */
   readonly intRequired: string;
+  /** 索引目录参数不是绝对路径：`{name}`、`{received}`。 */
+  readonly indexDirMustBeAbsolute: string;
+  /** 当前 zg 不支持所传新选项：`{option}`。 */
+  readonly indexOptionUnsupported: string;
 
   // ── lib/routing.ts 的 guard 拒绝理由 ──────────────────────────────────────
   /** root 判据与 execute 同源：`{name}`、`{reason}`。 */
@@ -346,12 +371,12 @@ export interface ZvecGrepMessages {
   readonly gateReason: string;
 }
 
-/** 中文侧「绝对路径 + 可操作范围」那句共用文案（三个 root 参数同义、同一份判据）。 */
+/** 中文侧「绝对路径 + 可操作范围」那句共用文案（四个 root 参数同义、同一份判据）。 */
 const ABSOLUTE_ROOT_HINT_ZH =
   "工作区绝对路径（可选：缺省=当前会话工作区；显式传入时须在本会话可操作范围内——" +
   "会话工作区本身、其上级或下级、或本会话已登记过的工作区）";
 
-/** 英文侧「绝对路径 + 可操作范围」那句共用文案（三个 root 参数同义）。 */
+/** 英文侧「绝对路径 + 可操作范围」那句共用文案（四个 root 参数同义）。 */
 const ABSOLUTE_ROOT_HINT =
   "Absolute workspace path (optional: default = current session workspace; when passed explicitly it " +
   "must stay inside this session's operable scope — the workspace itself, its parents or children, " +
@@ -360,16 +385,21 @@ const ABSOLUTE_ROOT_HINT =
 export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
   zh: {
     searchToolDescription:
-      "对已建索引的工作区做语义/混合检索（BM25+向量+RRF），用于精确查找无法回答的问题：架构、调用链、依赖、生命周期、数据流/控制流、设计意图、跨文件对比与综合。root 缺省为当前会话工作区；显式传入时必须落在本会话可操作范围内（会话工作区本身、它的上级或下级目录，或本会话已登记过的工作区）。检索会自动同步既有索引的新鲜度（--refresh wait），因此改完代码无需先手动 zg_index 也能搜到新内容；从未建索引的 root 也不会被静默建索引：调用会改走穷举词法检索，并在结果里显式声明这一点。每个命中都带**有界源码片段**（--preview short：锚点行 + 少量上下文），足够时视为已读证据，需要更多上下文再 read。精确字面/正则/文件名/报错串查找请用原生 grep/glob。大型工作区请用 globs/fileTypes 缩小范围，否则可能超时。至少提供 query/queries/fts/vector 之一。已建索引的工作区 grep/rg 受 search-first 门禁约束：每次成功的 zg_search 会为当前会话解锁 grepBudgetPerSearch 次 grep/rg（unlockWindowMin 分钟内有效），配额用尽或过期后需换一个更准确的 query/fts 重新检索。",
+      "对已建索引的工作区做语义/混合检索（BM25+向量+RRF），用于精确查找无法回答的问题：架构、调用链、依赖、生命周期、数据流/控制流、设计意图、跨文件对比与综合。已知符号名要查谁调用它或它调用谁时，改用 zg_callers / zg_callees（要求该根已开启图索引）；符号名未知或问题跨多个符号时仍先用本工具定位。root 缺省为当前会话工作区；显式传入时必须落在本会话可操作范围内（会话工作区本身、它的上级或下级目录，或本会话已登记过的工作区）。检索会自动同步既有索引的新鲜度（--refresh wait），因此改完代码无需先手动 zg_index 也能搜到新内容；从未建索引的 root 也不会被静默建索引：调用会改走穷举词法检索，并在结果里显式声明这一点。每个命中都带**有界源码片段**（--preview short：锚点行 + 少量上下文），足够时视为已读证据，需要更多上下文再 read。精确字面/正则/文件名/报错串查找请用原生 grep/glob。大型工作区请用 globs/fileTypes 缩小范围，否则可能超时。至少提供 query/queries/fts/vector 之一。已建索引的工作区 grep/rg 受 search-first 门禁约束：每次成功的 zg_search 会为当前会话解锁 grepBudgetPerSearch 次 grep/rg（unlockWindowMin 分钟内有效），配额用尽或过期后需换一个更准确的 query/fts 重新检索。",
     indexToolDescription:
-      "为工作区 root 创建/增量更新/重建/删除持久检索索引（建后 zg_search 才可用）。仅在用户明确要求建/重建/删索引时调用，且 confirm 必须为 true；绝不静默建索引。root 缺省为当前会话工作区；显式传入时必须落在本会话可操作范围内——会话工作区本身、它的上级或下级目录，或本会话已登记过的工作区；其余绝对路径一律拒绝（一个合法绝对路径不构成授权）。embedding 默认用设置里的 defaultEmbedding，也可显式指定，但**只接受本地候选清单内的模型**（远程 embedding 会把工作区内容送到外部端点，须由用户在部署配置里显式开放，模型侧无法开启）；切换 embedding 需 rebuild=true 才重新生效。删除传 drop=true。要清掉这个根继承来的文件选择设置传 resetPaths=true。",
+      "为工作区 root 创建/增量更新/重建/删除持久检索索引（建后 zg_search 才可用）。仅在用户明确要求建/重建/删索引时调用，且 confirm 必须为 true；绝不静默建索引。root 缺省为当前会话工作区；显式传入时必须落在本会话可操作范围内——会话工作区本身、它的上级或下级目录，或本会话已登记过的工作区；其余绝对路径一律拒绝（一个合法绝对路径不构成授权）。embedding 默认用设置里的 defaultEmbedding，也可显式指定：本地候选清单内的模型直接可选；远程模型（qwen/*，或已在 zg 全局 config.json 的 models 表里定义的 http/<名称>）仅在用户于部署配置里打开 allowRemoteEmbedding 后可选（远程 embedding 会把工作区内容送到外部端点，首次索引还需用户执行一次 zg --auth grant 授权，模型侧无法开启）；切换 embedding 需 rebuild=true 才重新生效。graph 控制图索引：true 开启、false 关闭、省略保留已保存的设置（新索引默认关闭）；既有索引改变 graph 需 rebuild=true 才生效，开启后 zg_callers / zg_callees 可用。删除传 drop=true。要清掉这个根继承来的文件选择设置传 resetPaths=true。",
     statusToolDescription:
-      "查询工作区 root 的索引状态（是否已建、文件数、freshness、活动任务）。用于索引缺失/失败/取消后的诊断或显式进度监控；普通搜索前不要调用。",
-    // 三个 root 参数走同一个 rootOf()，放行路径是同三条，故**共用一条文案**而不是抄三份：
+      "查询工作区 root 的索引状态（是否已建、覆盖范围 Coverage、embedding、FTS、存储占用与活动任务）。用于索引缺失/失败/取消后的诊断或显式进度监控；普通搜索前不要调用。",
+    callersToolDescription:
+      "查询符号的调用方（incoming call sites）：列出调用方定义与调用点位置（位于调用方文件中）。已知符号名且该根已开启图索引时优先用本工具；图索引未开启时 zg 会报 graph support is disabled，需要用户明确要求后调用 zg_index(graph=true, rebuild=true)。空结果不证明关系不存在（未解析的引用会被排除）。不发放 grep/rg 配额。",
+    calleesToolDescription:
+      "查询符号调用了谁（outgoing call sites）：列出被调用方定义与调用点位置（位于当前调用方文件中）。已知符号名且该根已开启图索引时优先用本工具；图索引未开启时 zg 会报 graph support is disabled，需要用户明确要求后调用 zg_index(graph=true, rebuild=true)。空结果不证明关系存在或不存在（未解析的引用会被排除）。不发放 grep/rg 配额。",
+    // 四个 root 参数走同一个 rootOf()，放行路径是同四条，故**共用一条文案**而不是抄四份：
     // 少写一条，模型就会以为某条合法路径被拒而绕路（第二组要求的「文案与行为完全一致」）。
     rootSearchDescription: ABSOLUTE_ROOT_HINT_ZH,
     rootIndexDescription: ABSOLUTE_ROOT_HINT_ZH,
     rootStatusDescription: ABSOLUTE_ROOT_HINT_ZH,
+    rootRelationshipDescription: ABSOLUTE_ROOT_HINT_ZH,
     queryDescription: "单个混合查询（语义+词法）",
     queriesDescription: "多个混合查询组",
     ftsDescription: "词法查询组（如标识符、报错串）",
@@ -396,24 +426,45 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
       "文件发现模式（对应 zg --rg --files）：不搜索内容，按当前过滤规则（globs/fileTypes/modifiedAfter/…）列出文件清单——默认感知 .gitignore/.ignore/.rgignore，输出已排序且无条数上限（--limit 不适用）。与 query/queries/fts/vector/fuse/limit/preview/refresh 及全部索引侧参数互斥，也不发放 grep/rg 配额",
     categoryDescription: "引擎分类过滤（如 code、document），单个字符串或数组",
     categoryNotDescription: "排除的引擎分类，单个字符串或数组",
-    nestedGitDescription: "扫描嵌套 Git 仓库与子模块（默认不含）",
+    nestedGitDescription:
+      "扫描嵌套 Git 仓库与子模块：true 开启、false 清除已保存的设置、省略保留已保存值（新索引默认不含）",
     resetPathsDescription:
       "清掉这个根继承来的文件选择设置（globs/fileTypes/hidden/… 全部回到未设置），只影响本次写入的索引配置；可与 globs/fileTypes 同传（先清干净再按这次的规则选），但与 drop 互斥",
     confirmDescription: "用户已明确要求本次建/重建/删索引，必须为 true",
     embeddingDescription:
-      "embedding 模型引用（默认取设置 defaultEmbedding）。本地清单内的模型直接可选；远程 qwen 模型须由用户在部署配置里打开 allowRemoteEmbedding 才可选（远程会把工作区内容送到外部端点，首次索引还要用户执行一次 zg --auth grant 授权），本插件不接受模型侧自行开启",
-    rebuildDescription: "重建已有索引（切换 embedding 时必须为 true）",
+      "embedding 模型引用（默认取设置 defaultEmbedding）。本地清单内的模型直接可选；远程模型（qwen/*，或已在 zg 全局 config.json 的 models 表里定义的 http/<名称>）须由用户在部署配置里打开 allowRemoteEmbedding 才可选（远程会把工作区内容送到外部端点，首次索引还要用户执行一次 zg --auth grant 授权），本插件不接受模型侧自行开启",
+    rebuildDescription: "重建已有索引（切换 embedding 或改变 graph 时必须为 true）",
+    graphDescription:
+      "图索引开关（0.3.1）：true 开启、false 关闭、省略保留已保存的设置；新索引默认关闭。既有索引改变这一位必须同时传 rebuild=true（如 --rebuild --graph）；开启后 zg_callers / zg_callees 可用",
+    symbolDescription:
+      "符号名或带作用域的名字（如 Class::method 或 Class.method；::name 只匹配顶层定义），trim 后 1-256 字符",
+    relationshipLimitDescription: "每个匹配符号的最大调用点数 1-50，默认 20；越出区间直接报错",
     dropDescription: "删除索引（与其它索引选项互斥）",
     ignoreFilesDescription:
       "额外的 ignore 文件路径（如 .gitignore 之外的排除清单），透传 zg --ignore-file",
     excludeSecretsDescription:
       "是否排除私钥/密钥库格式（*.pem/*.key/*.p12/*.pfx/*.keystore/*.jks/*.ppk/id_rsa*），默认 true。本插件的排除规则排在用户正向 glob 之后，用户规则覆盖不掉它——所以这一位是「要不要索引私钥」的唯一开关：置 false 会把这批文件灌进向量库，此后检索可以把它们回显到上下文。只有用户明确要求索引密钥夹具时才给 false",
-    hiddenDescription: "包含隐藏文件（默认不含，隐藏密钥文件因此已被排除）",
-    noIgnoreDescription: "不读 ignore 文件",
+    hiddenDescription:
+      "包含隐藏文件：true 开启、false 清除已保存的设置、省略保留已保存值（新索引默认不含；隐藏密钥文件因此已被排除）",
+    noIgnoreDescription:
+      "不读 ignore 文件：true 开启、false 清除已保存的设置、省略保留已保存值（新索引默认读 ignore 文件）",
     maxDepthDescription: "最大目录深度",
     maxFileSizeBytesDescription: "单文件大小上限（字节）",
-    followDescription: "跟随符号链接",
+    followDescription:
+      "跟随符号链接：true 开启、false 清除已保存的设置、省略保留已保存值（新索引默认不跟随）",
     embeddingConcurrencyDescription: "embedding 并发数",
+    indexDirDescription:
+      "显式指定该工作区的持久索引存储目录（绝对路径，对应 zg 的 --index-dir）：写入 zg 全局 config.json 的 workspaceStorage 映射；需要支持该选项的 zg",
+    ftsLangDescription:
+      "全文检索分词语言（对应 zg 的 --fts-lang，如 english、chinese）；需要支持该选项的 zg",
+    ftsTokenizerDescription:
+      "全文检索分词器名称（对应 zg 的 --fts-tokenizer）；需要支持该选项的 zg",
+    ftsFiltersDescription:
+      "全文检索过滤器列表（对应 zg 的 --fts-filter，逗号拼接；空数组发送空串以清除基础过滤器）；需要支持该选项的 zg",
+    autoCodeFilterDescription:
+      "是否自动追加代码类过滤器（对应 zg 的 --no-auto-code-filter；false 时跳过自动追加，true 保持默认）；需要支持该选项的 zg",
+    ftsExtraParamsDescription:
+      "全文检索索引的额外参数（JSON 对象，对应 zg 的 --fts-extra-params；传空对象清除）；需要支持该选项的 zg",
     routingText: [
       "# zvec-grep（zg）工作区检索规则",
       "",
@@ -426,6 +477,9 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
       "- 穷举检索**不发放** grep/rg 配额：它不读索引，不构成「先用过语义检索」的证据。" +
         "有索引的工作区想用 grep/rg，仍要先走一次索引检索。",
       "- 语义/关系/跨文件/多跳证据（架构、调用链、依赖、生命周期、数据流或控制流、设计意图、对比、跨文件综合）→ 必须先调用 zg_search。",
+      "- 已知符号名要查谁调用它或它调用谁 → 用 zg_callers / zg_callees。" +
+        "它们要求该根已开启图索引：未开启时 zg 会报 graph support is disabled，需用户明确要求后调用 zg_index(graph=true, rebuild=true)。" +
+        "空结果不证明关系不存在（未解析的引用会被排除）；符号名未知时先用 zg_search 定位。关系查询不发放 grep/rg 配额。",
       "- zg_status 只用于索引缺失/失败/取消后的诊断或显式进度监控；普通搜索前不要调用。",
       "",
       "zg 规则：",
@@ -445,6 +499,9 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
         "命令与原生 grep 工具都算），被拦时按拒绝理由办：换一个更准确的 query/fts 重新 zg_search。",
       "- 语义/关系/跨文件/多跳证据（架构、调用链、依赖、生命周期、数据流或控制流、设计意图、" +
         "对比、跨文件综合）→ 必须先调用 zg_search。",
+      "- 已知符号名查调用方/被调用方 → 用 zg_callers / zg_callees；该根须已开启图索引" +
+        "（zg_index graph=true，既有索引加 rebuild=true）。空结果不证明关系不存在；" +
+        "未解析的引用会被排除。关系查询不发放 grep/rg 配额。",
       "- **无索引工作区**：zg_search 自动改走穷举词法检索，精确查找用它就够，不必先 zg_index" +
         "（那要先下载 embedding 权重）。穷举检索不发放 grep/rg 配额。",
       "- zg_index 仅在用户明确要求建/重建/删索引时调用，且 confirm 必须为 true；绝不静默建索引。",
@@ -457,8 +514,9 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
     ].join("\n"),
     skillDescription:
       "zvec-grep 工作区检索的完整规则：索引/免索引两条路由、grep/rg 门禁与配额算法、" +
-      "重建与 embedding 选择、检索结果的证据判读。开始在本工作区做检索前先加载它，" +
-      "尤其当你准备用 grep/rg/glob 或语义检索、或要建/重建索引时。",
+      "zg_callers / zg_callees 关系查询与图索引要求、重建与 embedding 选择、检索结果的证据判读。" +
+      "开始在本工作区做检索前先加载它，尤其当你准备用 grep/rg/glob、语义检索、关系查询，" +
+      "或要建/重建索引时。",
     argsMustBeObject: "zg {name}: 参数必须是一个 JSON 对象（收到 {received}）",
     missingRequiredArgs: "zg {name}: 缺少必填参数 {fields}（缺失即拒绝，不产生副作用）",
     sandboxFacts: "（沙箱 mode={mode}{enforcement}）",
@@ -601,25 +659,30 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
     rootEscapesFs: "root 含越界的 .. 段：{path}",
     rootMustBeString: "root 必须是字符串（收到 {received}）",
     rootRequired: "root 必填，且为工作区绝对路径",
-    rootMustBeAbsolute: "root 必须是绝对路径（以 / 开头）：{path}",
-    rootIsFsRoot: "root 不能是文件系统根目录 /",
+    rootMustBeAbsolute: "root 必须是绝对路径：{path}",
+    rootIsFsRoot: "root 不能是文件系统根目录",
     rootRequiredWithFallback: "root 必填，且为工作区绝对路径（可省略：缺省为当前会话工作区）",
     limitInvalid: "limit 必须是非负整数（省略则用默认值）",
     limitOutOfRange: "limit 超出允许范围 {min}–{max}（省略则用默认值）",
     mustBeStringArray: "{name} 必须是字符串数组",
     mustBeStringOrArray: "必须是字符串或字符串数组",
+    mustBeJsonObject: "{name} 必须是 JSON 对象（收到 {received}）",
     tooManyItems: "{name} 最多 {maxItems} 项（实际 {actual}）",
     nonStringItem: "{name} 含非字符串项（{received}）",
     commandTooLong: "zg 命令总长 {length} 字节，超过 {maxBytes} 字节上限，请缩小检索范围",
     tooManyQueryRoutes: "检索路由合计 {count} 组，超过 {max} 组上限",
     searchNeedsQuery: "zg_search 需要 query/queries/fts/vector 至少其一",
+    symbolRequired: "symbol 必填，且不能为空字符串（符号名或带作用域的名字）",
     exhaustiveNeedsPattern: "穷举检索（rg=true）需要一个 query 作为匹配模式",
     exhaustiveConflicts:
       "穷举检索（rg=true）与下列索引侧参数互斥：{names}。穷举是纯词法匹配，不支持这些参数；把它们去掉，或先建索引（zg_index）再用索引检索",
     filesConflicts:
       "文件发现模式（files=true）与这些参数互斥：{names}。它只列文件、不搜内容——query 会被当成路径、limit 没有意义（上游明拒）、device 不参与文件发现；请去掉这些参数后重发",
     embeddingNotAllowed:
-      "embedding 引用 {reference} 不在候选清单内。可选本地模型：{choices}；远程模型（qwen/*）需在部署配置里打开 allowRemoteEmbedding 才可选，且首次索引要用户授权（zg --auth grant <root> --capability embedding --scope workspace）。未知前缀的引用在任何开关下都不放行——远程端点会把工作区内容送出本机，这个决定必须由用户显式做出。",
+      "embedding 引用 {reference} 不在候选清单内。可选本地模型：{choices}；远程模型（qwen/* 或 http/<名称>，后者需先在 zg 全局 config.json 的 models 表中定义）需在部署配置里打开 allowRemoteEmbedding 才可选，且首次索引要用户授权（zg --auth grant <root> --capability embedding --scope workspace）。未知前缀的引用在任何开关下都不放行——远程端点会把工作区内容送出本机，这个决定必须由用户显式做出。",
+    indexDirMustBeAbsolute: "{name} 必须是绝对路径（收到 {received}）",
+    indexOptionUnsupported:
+      "当前安装的 zg 不支持 {option}。该选项需要支持它的新版 zvec-grep；请升级 zg 后重试，或去掉这个参数。",
     dropWithResetPaths:
       "drop 与 resetPaths 互斥：--drop 整条命令只有删除索引一件事，resetPaths 无处安放（上游 zg 也拒这一对）。要清继承的文件选择设置，请不要传 drop。",
     dropWithIndexArgs:
@@ -649,7 +712,10 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
     searchToolDescription:
       "Semantic/hybrid search (BM25 + vector + RRF) over an indexed workspace, for questions exact " +
       "lookup cannot answer: architecture, call chains, dependencies, lifecycles, data/control flow, " +
-      "design intent, cross-file comparison and synthesis. root defaults to the current session " +
+      "design intent, cross-file comparison and synthesis. For a known symbol name, use " +
+      "zg_callers / zg_callees to find who calls it or what it calls (their root must have graph " +
+      "indexing enabled); when the symbol name is unknown or the question spans several symbols, " +
+      "start with this tool. root defaults to the current session " +
       "workspace; an explicit one must fall inside this session's operable range — the session " +
       "workspace itself, a root the daemon has already observed, or an ancestor/descendant of the " +
       "session workspace (the result then says which relation was used). A path being absolute, or " +
@@ -672,19 +738,36 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
       "can already reach it — a workspace or a parent/child of one this session has opened, or " +
       "one this session already registered — and anything else is refused (a path merely " +
       "existing is not an authorization). embedding defaults to the configured defaultEmbedding " +
-      "and may be set explicitly, but **only models in the local catalog are accepted** (remote " +
-      "embedding sends " +
-      "workspace content to an external endpoint and must be enabled explicitly by the user in the " +
-      "deployment config — the model side cannot turn it on); switching embedding only takes effect " +
-      "with rebuild=true. Pass drop=true to delete. Pass resetPaths=true to clear the file-selection " +
-      "settings this root inherited.",
+      "and may be set explicitly: local catalog models are always selectable; remote models " +
+      "(qwen/*, or http/<name> defined in the models table of the zg global config.json) are " +
+      "selectable only after the user turns on allowRemoteEmbedding in the deployment config " +
+      "(remote embedding sends workspace content to an external endpoint and a first index also " +
+      "requires a one-time zg --auth grant; the model side cannot turn it on); switching embedding only takes effect " +
+      "with rebuild=true. graph controls graph indexing: true enables, false disables, omitted " +
+      "keeps the saved setting (new indexes default to off); changing graph on an existing index " +
+      "requires rebuild=true, and enabling it makes zg_callers / zg_callees available. Pass " +
+      "drop=true to delete. Pass resetPaths=true to clear the file-selection settings this root " +
+      "inherited.",
     statusToolDescription:
-      "Query the index status of workspace root (indexed or not, file count, freshness, running " +
-      "jobs). Use it to diagnose a missing/failed/cancelled index or to watch progress explicitly; " +
-      "do not call it before a normal search.",
+      "Query the index status of workspace root (indexed or not, coverage, embedding, FTS, " +
+      "storage usage and running jobs). Use it to diagnose a missing/failed/cancelled index or " +
+      "to watch progress explicitly; do not call it before a normal search.",
+    callersToolDescription:
+      "Incoming call sites for a symbol: lists caller definitions and call-site locations in the " +
+      "caller files. For a known symbol name in a graph-enabled workspace, prefer this tool; when " +
+      "graph indexing is off zg reports `graph support is disabled`, and enabling it requires the " +
+      "user's explicit request (zg_index(graph=true, rebuild=true)). Empty results do not prove " +
+      "absence (unresolved references are excluded). Grants no grep/rg quota.",
+    calleesToolDescription:
+      "Outgoing call sites for a symbol: lists callee definitions and call-site locations in the " +
+      "caller file. For a known symbol name in a graph-enabled workspace, prefer this tool; when " +
+      "graph indexing is off zg reports `graph support is disabled`, and enabling it requires the " +
+      "user's explicit request (zg_index(graph=true, rebuild=true)). Empty results do not prove " +
+      "absence (unresolved references are excluded). Grants no grep/rg quota.",
     rootSearchDescription: ABSOLUTE_ROOT_HINT,
     rootIndexDescription: ABSOLUTE_ROOT_HINT,
     rootStatusDescription: ABSOLUTE_ROOT_HINT,
+    rootRelationshipDescription: ABSOLUTE_ROOT_HINT,
     queryDescription: "Single hybrid query (semantic + lexical)",
     queriesDescription: "Multiple hybrid query groups",
     ftsDescription: "Lexical query groups (identifiers, error strings)",
@@ -712,7 +795,9 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
     categoryDescription:
       "Engine category filter (e.g. code, document), a single string or an array",
     categoryNotDescription: "Engine categories to exclude, a single string or an array",
-    nestedGitDescription: "Scan nested Git repositories and submodules (excluded by default)",
+    nestedGitDescription:
+      "Scan nested Git repositories and submodules: true enables, false clears the saved setting, " +
+      "omitted keeps the saved value (new indexes exclude them by default)",
     resetPathsDescription:
       "Clear the file-selection settings this root inherited (globs/fileTypes/hidden/… all go back " +
       "to unset), affecting only the index config written this time. May be combined with " +
@@ -720,11 +805,22 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
     confirmDescription: "The user explicitly asked for this index build/rebuild/drop; must be true",
     embeddingDescription:
       "Embedding model reference (defaults to defaultEmbedding setting). Local catalog models are " +
-      "always selectable; the remote qwen models require allowRemoteEmbedding turned on in the " +
-      "deployment config (remote embedding sends workspace content to an external endpoint, and the " +
-      "first index build needs a one-time user authorization via zg --auth grant) — this plugin never " +
+      "always selectable; remote models (qwen/*, or http/<name> defined in the models table of " +
+      "the zg global config.json) require allowRemoteEmbedding turned on in the deployment " +
+      "config (remote embedding sends workspace content to an external endpoint, and the first " +
+      "index build needs a one-time user authorization via zg --auth grant) — this plugin never " +
       "lets the model side enable it",
-    rebuildDescription: "Rebuild the existing index (must be true when switching embedding)",
+    rebuildDescription:
+      "Rebuild the existing index (must be true when switching embedding or changing graph)",
+    graphDescription:
+      "Graph indexing switch (0.3.1): true enables, false disables, omitted keeps the saved " +
+      "setting; new indexes default to off. Changing it on an existing index requires " +
+      "rebuild=true (e.g. --rebuild --graph); once enabled zg_callers / zg_callees become available",
+    symbolDescription:
+      "Symbol name or scope-qualified name (e.g. Class::method or Class.method; ::name selects " +
+      "only top-level definitions), 1-256 characters after trim",
+    relationshipLimitDescription:
+      "Maximum call sites per matching symbol, 1-50, default 20; a value outside that range is refused",
     dropDescription: "Delete the index (mutually exclusive with the other index options)",
     ignoreFilesDescription:
       "Extra ignore-file paths (exclusion lists beyond .gitignore), passed through as " +
@@ -737,12 +833,35 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
       "search can echo them back into context. Set false only when the user explicitly asks " +
       "to index key fixtures",
     hiddenDescription:
-      "Include hidden files (excluded by default, which also drops hidden key files)",
-    noIgnoreDescription: "Do not read ignore files",
+      "Include hidden files: true enables, false clears the saved setting, omitted keeps the saved " +
+      "value (new indexes exclude them by default, which also drops hidden key files)",
+    noIgnoreDescription:
+      "Do not read ignore files: true enables, false clears the saved setting, omitted keeps the " +
+      "saved value (new indexes read ignore files by default)",
     maxDepthDescription: "Maximum directory depth",
     maxFileSizeBytesDescription: "Per-file size limit (bytes)",
-    followDescription: "Follow symbolic links",
+    followDescription:
+      "Follow symbolic links: true enables, false clears the saved setting, omitted keeps the " +
+      "saved value (new indexes do not follow by default)",
     embeddingConcurrencyDescription: "Embedding concurrency",
+    indexDirDescription:
+      "Explicit persistent index storage directory for this workspace (absolute path, zg " +
+      "--index-dir): recorded in the zg global config.json workspaceStorage map; needs a zg that " +
+      "supports this option",
+    ftsLangDescription:
+      "Full-text search stemming/analysis language (zg --fts-lang, e.g. english, chinese); needs " +
+      "a zg that supports this option",
+    ftsTokenizerDescription:
+      "Full-text search tokenizer name (zg --fts-tokenizer); needs a zg that supports this option",
+    ftsFiltersDescription:
+      "Full-text search filters (zg --fts-filter, joined with commas; an empty array sends an " +
+      "empty string to clear the base filters); needs a zg that supports this option",
+    autoCodeFilterDescription:
+      "Whether to append the automatic code filter (zg --no-auto-code-filter; false skips it, " +
+      "true keeps the default); needs a zg that supports this option",
+    ftsExtraParamsDescription:
+      "Extra full-text index parameters (JSON object, zg --fts-extra-params; pass an empty " +
+      "object to clear); needs a zg that supports this option",
     routingText: [
       "# zvec-grep (zg) workspace search rules",
       "",
@@ -766,6 +885,12 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
       "- Semantic / relational / cross-file / multi-hop evidence (architecture, call chains, " +
         "dependencies, lifecycles, data or control flow, design intent, comparisons, cross-file " +
         "synthesis) → always call zg_search first.",
+      "- For a known symbol name, use zg_callers / zg_callees for incoming/outgoing call sites. " +
+        "They require graph indexing on that root: when it is off zg reports `graph support is " +
+        "disabled`, and enabling it needs the user's explicit request (zg_index(graph=true, " +
+        "rebuild=true)). Empty results do not prove absence (unresolved references are excluded); " +
+        "when the symbol name is unknown, locate it with zg_search first. Relationship queries " +
+        "grant no grep/rg quota.",
       "- zg_status is only for diagnosing a missing/failed/cancelled index or explicit progress " +
         "watching; do not call it before a normal search.",
       "",
@@ -796,6 +921,10 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
       "- Semantic / relational / cross-file / multi-hop evidence (architecture, call chains, " +
         "dependencies, lifecycles, data or control flow, design intent, comparisons, cross-file " +
         "synthesis) → always call zg_search first.",
+      "- For a known symbol name, use zg_callers / zg_callees to find callers/callees; graph " +
+        "indexing must be enabled on that root (zg_index graph=true; add rebuild=true for an " +
+        "existing index). Empty results do not prove absence; unresolved references are excluded. " +
+        "Relationship queries grant no grep/rg quota.",
       "- Workspaces **without an index**: zg_search falls back to exhaustive lexical search, " +
         "which is enough for exact lookups — no need to zg_index first (that would download " +
         "embedding weights). Exhaustive search grants no grep/rg quota.",
@@ -813,9 +942,10 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
     ].join("\n"),
     skillDescription:
       "The full zvec-grep workspace search rules: both routes (indexed and index-free), the " +
-      "grep/rg gate and its quota arithmetic, rebuild and embedding choice, and how to read " +
-      "result evidence. Load it before searching in this workspace, especially before reaching " +
-      "for grep/rg/glob or semantic search, or before building/rebuilding an index.",
+      "grep/rg gate and its quota arithmetic, zg_callers / zg_callees relationship queries and " +
+      "graph indexing requirements, rebuild and embedding choice, and how to read result " +
+      "evidence. Load it before searching in this workspace, especially before reaching for " +
+      "grep/rg/glob, semantic search or relationship queries, or before building/rebuilding an index.",
     argsMustBeObject: "zg {name}: arguments must be a JSON object (received {received})",
     missingRequiredArgs:
       "zg {name}: missing required arguments {fields} (refused outright, no side effects)",
@@ -997,8 +1127,8 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
     rootEscapesFs: "root contains a .. segment that escapes the filesystem root: {path}",
     rootMustBeString: "root must be a string (received {received})",
     rootRequired: "root is required and must be an absolute workspace path",
-    rootMustBeAbsolute: "root must be an absolute path (starting with /): {path}",
-    rootIsFsRoot: "root must not be the filesystem root /",
+    rootMustBeAbsolute: "root must be an absolute path: {path}",
+    rootIsFsRoot: "root must not be the filesystem root",
     rootRequiredWithFallback:
       "root is required and must be an absolute workspace path (it may be omitted: defaults to the " +
       "current session workspace)",
@@ -1006,12 +1136,15 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
     limitOutOfRange: "limit is out of the allowed range {min}–{max} (omit it to use the default)",
     mustBeStringOrArray: "must be a string or an array of strings",
     mustBeStringArray: "{name} must be an array of strings",
+    mustBeJsonObject: "{name} must be a JSON object (received {received})",
     tooManyItems: "{name} allows at most {maxItems} items (actual {actual})",
     nonStringItem: "{name} contains a non-string item ({received})",
     commandTooLong:
       "the zg command is {length} bytes, over the {maxBytes} byte limit — narrow the search",
     tooManyQueryRoutes: "{count} query routes in total, over the limit of {max}",
     searchNeedsQuery: "zg_search needs at least one of query/queries/fts/vector",
+    symbolRequired:
+      "symbol is required and must not be empty (a symbol name or scope-qualified name)",
     exhaustiveNeedsPattern: "exhaustive search (rg=true) needs a query to use as the pattern",
     exhaustiveConflicts:
       "exhaustive search (rg=true) conflicts with these indexed-search parameters: {names}. " +
@@ -1022,11 +1155,16 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
       "and never searches content — query would be read as a path, limit is meaningless (upstream " +
       "refuses it outright), and device plays no part in file discovery; drop them and resend",
     embeddingNotAllowed:
-      "embedding reference {reference} is not in the catalog. Local choices: {choices}; the remote " +
-      "qwen models require allowRemoteEmbedding turned on in the deployment config (and a one-time " +
-      "user authorization, zg --auth grant <root> --capability embedding --scope workspace). " +
-      "References with unknown prefixes are refused under every switch — a remote endpoint sends " +
-      "workspace content off the machine, and that decision belongs to the user.",
+      "embedding reference {reference} is not in the catalog. Local choices: {choices}; remote " +
+      "models (qwen/* or http/<name>, the latter must be defined in the models table of the zg " +
+      "global config.json) require allowRemoteEmbedding turned on in the deployment config (and " +
+      "a one-time user authorization, zg --auth grant <root> --capability embedding --scope " +
+      "workspace). References with unknown prefixes are refused under every switch — a remote " +
+      "endpoint sends workspace content off the machine, and that decision belongs to the user.",
+    indexDirMustBeAbsolute: "{name} must be an absolute path (received {received})",
+    indexOptionUnsupported:
+      "The installed zg does not support {option}. This option needs a newer zvec-grep that " +
+      "provides it; upgrade zg and retry, or drop the parameter.",
     dropWithResetPaths:
       "drop conflicts with resetPaths: --drop does nothing but delete the index, so resetPaths has " +
       "nowhere to go (upstream zg rejects the pair too). To clear inherited file-selection settings, " +

@@ -1,8 +1,8 @@
 // lib/routing.ts —— systemPrompt 硬规则段 + tools.guard 安全兜底谓词 +
 // search-first 门禁（工作区已建 zg 索引时，grep/rg 前必须先成功 zg_search；
 // 每次 zg_search 只解锁 N 次 grep/rg 配额、M 分钟内有效，用尽/过期再拦）。
-// 纯数据/纯函数，可独立单测。规则文本移植自 zg 官方 searchRoutingRules
-// （src/mcp/tools.ts），并按 dsh 的原生工具名（grep/glob/read）改写。
+// 纯数据/纯函数，可独立单测。规则文本移植自 zg 0.3.1 的上游 MCP 指令与工具说明
+// （rust/crates/zg-transport-mcp/src/lib.rs），并按 dsh 的原生工具名（grep/glob/read）改写。
 // 门禁不直接触盘、不看时钟、不持状态：indexProbe / now / lookupUnlock /
 // consumeGrep 由宿主注入（host.ts 用 existsSync + Date.now + 会话解锁表实现）。
 // 拒绝理由与规则段的文案双语：消息表（lib/messages.ts 的一份）由调用点注入，
@@ -43,7 +43,7 @@ export const ROUTING_NAME = "zvec-grep-routing";
  * host.ts 的 registerTool，注册名由 test/host.test.ts 从 ctx 的注册轨迹上钉——把这份
  * 常量再 export 给测试，等于让 guard 侧的名单自己给自己作证。
  */
-const ZG_TOOLS = ["zg_search", "zg_index", "zg_status"] as const;
+const ZG_TOOLS = ["zg_search", "zg_index", "zg_status", "zg_callers", "zg_callees"] as const;
 type ZgToolName = (typeof ZG_TOOLS)[number];
 
 /**
@@ -111,9 +111,9 @@ export type SessionFace = {
      */
     readonly parentSession?: unknown;
     /**
-     * 官方 `SessionHeader.origin?: 'subagent' | 'side'`：**唯一**的委派树分类依据。
-     * `parentSession` 也记录 side 的源会话、历史普通 fork 也可能保留来源，只有这一位
-     * 明确写成 `subagent` 的才是子代理；side 与普通 fork 各用自身键（见 `rootSessionKeyOf`）。
+     * 官方 `SessionHeader.origin?: 'subagent' | 'side' | 'rewind'`：**唯一**的委派树分类依据。
+     * `parentSession` 也记录 side 与 rewind 的源会话，只有这一位明确写成 `subagent` 的才是
+     * 子代理；side、rewind 与普通会话各用自身键（见 `rootSessionKeyOf`）。
      */
     readonly origin?: unknown;
   };
@@ -158,6 +158,27 @@ function searchAdmitted(execution: GuardExecution): boolean {
  *  宿主 `cd` 之后只有前者会跟着变，相对 root 的判据必须按它解析。 */
 export function sessionWorkingDirectory(execution: GuardExecution): string | undefined {
   return sharedSessionWorkingDirectory(execution.agent);
+}
+
+/** 本次调用是否会在 search-first 门禁里走到索引探测（供宿主 pre-execute 预热版本）。 */
+export function searchFirstProbesIndex(
+  execution: GuardExecution,
+  enabled: boolean,
+  platform: PathPlatform = "posix",
+): boolean {
+  const { name } = execution;
+  if (!enabled || sessionWorkingDirectory(execution) === undefined || !searchAdmitted(execution)) {
+    return false;
+  }
+  if (name === "grep") {
+    return true;
+  }
+  if (name !== "bash" && name !== "pwsh") {
+    return false;
+  }
+  const args = isRecord(execution.arguments) ? execution.arguments : {};
+  const command = typeof args["command"] === "string" ? args["command"] : "";
+  return isGrepRgCommand(command, 0, platform);
 }
 
 /**

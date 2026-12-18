@@ -8,7 +8,7 @@
 // 入参是结构子集而不是 host.ts 的 Config 整接口：本模块只读这几个字段，写成子集后
 // 宿主侧改名/改型会在这里编译失败，而不是运行到某次 spawn 才发现读不到。
 
-import { DEFAULT_EMBEDDING, isKnownEmbedding } from "./embedding-catalog.ts";
+import { DEFAULT_EMBEDDING, isCustomHttpEmbedding, isKnownEmbedding } from "./embedding-catalog.ts";
 import { clientModeOf } from "./cli.ts";
 import type { ClientMode } from "./cli.ts";
 import { fill } from "./messages.ts";
@@ -128,9 +128,9 @@ export function zgEnv(
 
 export function readDefaultEmbedding(config: ZgDeployConfig): string {
   const raw = config.defaultEmbedding.get();
-  // 设置卡 0.3.0 起允许把默认模型选成远程 qwen 组（部署开放 allowRemoteEmbedding 的前提
-  // 由命令构造期的闭集 allowlist 兜），所以这里的域是全集；未知引用仍回落默认。
-  if (typeof raw === "string" && isKnownEmbedding(raw)) {
+  // 域是内置候选全集加形如 http/<名称> 的自定义远程模型（定义住在 zg 全局 config.json）；
+  // 远程类引用能否真正使用仍由命令构造期的 allowRemoteEmbedding 判，这里只挡明显非法值。
+  if (typeof raw === "string" && (isKnownEmbedding(raw) || isCustomHttpEmbedding(raw))) {
     return raw.trim();
   }
   return DEFAULT_EMBEDDING;

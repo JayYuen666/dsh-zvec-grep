@@ -69,6 +69,8 @@ export const ZG_MANIFEST_FILE = "manifest.json";
 
 /** 版本下限的探测命令（字面量与 host.ts 的 probeZgVersion 同源，改一处两边都红）。 */
 export const ZG_VERSION_COMMAND = "zg --version";
+/** 索引参数能力探测命令（与 host.ts 的 probeZgIndexHelp 同源）。 */
+export const ZG_INDEX_HELP_COMMAND = "zg --help index";
 /**
  * 就绪探测打到的端点（与 host.ts readDaemonUrl 的缺省 daemonUrl 同值独立抄一份：
  * 改了端点，这里对「探测到底打哪」的断言要先红）。0.1.23 起就绪判据是对 daemonUrl 的
@@ -361,6 +363,12 @@ export interface ShellMock {
    * 与被测行为无关的调用顶掉。单独记录下来，断言探测行为时看这里。
    */
   versionProbeCalls: ResolveRequest[];
+  /** 索引参数能力探测（`zg --help index`）的请求单，同样不排进 resolveCalls。 */
+  indexHelpCalls: ResolveRequest[];
+  /** 能力探测的交回结果；undefined 时按空 help（旧 zg，全部能力 false）处理。 */
+  zgIndexHelpResult?: ShellRunResult;
+  /** 能力探测执行时直接抛错（模拟执行器缺席）：按全 false 缓存不命中处理。 */
+  indexHelpProbeThrows: boolean;
   /** 版本探测这一次执行要交回的结果；undefined = 健康的本机 zg（下限值本身）。 */
   zgVersionResult: ShellRunResult | undefined;
   /** 版本探测这一次执行直接抛错（模拟执行器缺席/spawn 失败）：同样必须按「读不懂」放行。 */
@@ -712,6 +720,8 @@ export function makeCtx(): MockCtx {
   const shell: ShellMock = {
     resolveCalls: [],
     versionProbeCalls: [],
+    indexHelpCalls: [],
+    indexHelpProbeThrows: false,
     zgVersionResult: undefined,
     versionProbeThrows: false,
     serverProbeCalls: [],
@@ -732,6 +742,8 @@ export function makeCtx(): MockCtx {
     resolve(spec) {
       if (spec.command === ZG_VERSION_COMMAND) {
         shell.versionProbeCalls.push(spec);
+      } else if (spec.command === ZG_INDEX_HELP_COMMAND) {
+        shell.indexHelpCalls.push(spec);
       } else {
         shell.resolveCalls.push(spec);
       }
@@ -744,6 +756,7 @@ export function makeCtx(): MockCtx {
       // 这里只读两个字段，故先收成最小形状而不是断言成某个具体请求类型。
       const spec = rawSpec as { command: string; timeoutMs?: number };
       const isVersionProbe = spec.command === ZG_VERSION_COMMAND;
+      const isIndexHelpProbe = spec.command === ZG_INDEX_HELP_COMMAND;
       const isBackground = spec.timeoutMs === undefined;
       if (isBackground) {
         if (shell.startThrows === "error") {
@@ -756,6 +769,9 @@ export function makeCtx(): MockCtx {
         shell.startCalls.push(rawSpec as ResolveRequest);
       }
       if (isVersionProbe && shell.versionProbeThrows) {
+        throw new Error(NO_EXECUTOR);
+      }
+      if (isIndexHelpProbe && shell.indexHelpProbeThrows) {
         throw new Error(NO_EXECUTOR);
       }
       const dfr = deferred();
@@ -808,6 +824,11 @@ export function makeCtx(): MockCtx {
         result: async () => {
           if (isVersionProbe) {
             return shell.zgVersionResult ?? versionOkRun();
+          }
+          if (isIndexHelpProbe) {
+            return (
+              shell.zgIndexHelpResult ?? { exitCode: 0, stdout: { text: "" }, stderr: { text: "" } }
+            );
           }
           return (
             shell.runResults.shift() ?? {

@@ -4,7 +4,15 @@
 // 这里只补「随机交错」这种情况。
 import { describe, it } from "vitest";
 import assert from "node:assert/strict";
-import fc from "fast-check";
+import {
+  array as fcArray,
+  assert as fcAssert,
+  constant as fcConstant,
+  constantFrom as fcConstantFrom,
+  oneof as fcOneof,
+  property as fcProperty,
+  record as fcRecord,
+} from "fast-check";
 import { getEventListeners } from "node:events";
 // 带 brand 标记的官方作业 id，取其**值**形式（JobId("x") 只打 brand 标记，不做校验），同 test/rebuild-state.test.ts。
 import { JobId as jobIdOf } from "@deepseek-ai/dsh-jobs";
@@ -44,14 +52,14 @@ function counterClock(): () => number {
   };
 }
 
-const rootArb = fc.constantFrom(...ROOT_POOL);
-const credentialKindArb = fc.constantFrom("current", "stale", "none");
+const rootArb = fcConstantFrom(...ROOT_POOL);
+const credentialKindArb = fcConstantFrom("current", "stale", "none");
 
-const commandArb = fc.oneof(
-  fc.record({ t: fc.constant("claim"), root: rootArb }),
-  fc.record({ t: fc.constant("claimVariant"), root: rootArb }),
-  fc.record({ t: fc.constant("attach"), root: rootArb, cred: credentialKindArb }),
-  fc.record({ t: fc.constant("release"), root: rootArb, cred: credentialKindArb }),
+const commandArb = fcOneof(
+  fcRecord({ t: fcConstant("claim"), root: rootArb }),
+  fcRecord({ t: fcConstant("claimVariant"), root: rootArb }),
+  fcRecord({ t: fcConstant("attach"), root: rootArb, cred: credentialKindArb }),
+  fcRecord({ t: fcConstant("release"), root: rootArb, cred: credentialKindArb }),
 );
 type ModelCommand =
   | { t: "claim"; root: RootName }
@@ -153,8 +161,8 @@ function applyRelease(
 
 describe("rebuild-state 注册表对模型表的随机交错", () => {
   it("同根互斥、代次校验、幂等释放对任意命令序列成立", async () => {
-    await fc.assert(
-      fc.asyncProperty(fc.array(commandArb, { maxLength: 24 }), async (commands) => {
+    await fcAssert(
+      fcProperty(fcArray(commandArb, { maxLength: 24 }), async (commands) => {
         const registry = createRebuildRegistry({ now: counterClock() });
         const model = makeModel();
         const releasedSettled: Promise<void>[] = [];

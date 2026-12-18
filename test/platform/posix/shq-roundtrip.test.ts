@@ -9,7 +9,7 @@ import { execFile } from "node:child_process";
 import { once } from "node:events";
 import type { ChildProcess } from "node:child_process";
 import type { Readable } from "node:stream";
-import fc from "fast-check";
+import { assert as fcAssert, property as fcProperty, string as fcString } from "fast-check";
 
 import { shq } from "../../../lib/argv-guard.ts";
 
@@ -34,11 +34,11 @@ async function runBash(command: string): Promise<string> {
 
 describe("shq 经真 POSIX shell 的往返（转义唯一性的现实验证）", () => {
   it("任意不含 NUL/孤立代理项的串，shq 后经 bash 原样还原", async () => {
-    await fc.assert(
-      fc.asyncProperty(
-        fc
-          .string({ maxLength: 60 })
-          .filter((content) => !content.includes("\u0000") && content.isWellFormed()),
+    await fcAssert(
+      fcProperty(
+        fcString({ maxLength: 60 }).filter(
+          (content) => !content.includes("\u0000") && content.isWellFormed(),
+        ),
         async (content) => {
           const command = `printf '%s' ${shq(content)}`;
           const restored = await runBash(command);

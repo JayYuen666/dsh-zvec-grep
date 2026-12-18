@@ -189,7 +189,35 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npm install -g "@zvec/zvec-grep@${ZG_VERSION}"
+          # 装法从 `npm install -g` 换成本地目录 + lockfile + npm ci：scorecard 的
+          # PinnedDependencies 把 run 块里任何 npm install 判成「未按哈希锁定」，全局安装
+          # 又不能用 npm ci（ECIGLOBAL：`npm ci` does not work for global packages）。
+          # 编排与 tarball 探针同一份 probe-install.mjs：说明符写进 package.json → 只解析
+          # lockfile → npm ci 按 integrity 装，装完再把这个目录的 .bin 交给后续步骤的 PATH。
+          # Windows 的 RUNNER_TEMP 是 `D:\a\_temp` 这类原生路径；保留盘符冒号会被 bash 当 PATH
+          # 分隔符截断，先转成 POSIX 路径再拼 PATH，GITHUB_PATH 另写原生形态。
+          raw_dir="${RUNNER_TEMP}/zg-cli"
+          case "${RUNNER_OS}" in
+            Windows) dir="$(cygpath -u "$raw_dir")" ;;
+            *) dir="$raw_dir" ;;
+          esac
+          rm -rf "$dir" && mkdir -p "$dir" && cd "$dir"
+          npm init -y >/dev/null
+          # npm 12 默认拦截未批准的依赖安装脚本；@zvec/zvec-grep 靠 postinstall 把平台包里的
+          # 原生二进制物化到 bin/zg.exe，在临时 manifest 里显式批准它（npm 11 同样认这个字段）。
+          node -e 'const fs=require("node:fs");const f="package.json";const p=JSON.parse(fs.readFileSync(f,"utf8"));p.allowScripts={["@zvec/zvec-grep@"+process.env.ZG_VERSION]:true};fs.writeFileSync(f,JSON.stringify(p,null,2)+"\n")'
+          # 探针会就地改写 package.json 并按 lockfile 清空 node_modules：marker 是它对
+          # “这是一次性目录”的显式放行，缺了会按目录边界拒跑。
+          touch .probe-install-ok
+          node "${GITHUB_WORKSPACE}/probe-install.mjs" --prod "@zvec/zvec-grep@${ZG_VERSION}"
+          bin="$dir/node_modules/.bin"
+          # GITHUB_PATH 只影响后续步骤，所以本步先用 export 让下面两条正向证据有东西可跑。
+          case "${RUNNER_OS}" in
+            # Windows 上 GITHUB_PATH 要原生路径；Git Bash 自带 cygpath（与 ci.yml 同款用法）。
+            Windows) cygpath -w "$bin" >> "$GITHUB_PATH" ;;
+            *) echo "$bin" >> "$GITHUB_PATH" ;;
+          esac
+          export PATH="$bin:$PATH"
           command -v zg
           zg --version
       # 测试用的 local/potion-code-16m-v2 不在干净 runner 上：缺它时 zg 会边建索引边下载

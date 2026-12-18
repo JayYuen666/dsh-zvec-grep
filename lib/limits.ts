@@ -7,6 +7,8 @@
 export const LIMIT_MIN = 1;
 export const LIMIT_MAX = 50;
 export const DEFAULT_LIMIT = 10;
+/** 关系查询（zg_callers / zg_callees）的默认上限：与 zg 0.3.1 `--limit` 缺省值一致。 */
+export const DEFAULT_RELATIONSHIP_LIMIT = 20;
 export const BUDGET_MAX = 20;
 /** 解锁窗口上限（分钟）。 */
 export const WINDOW_MAX = 240;

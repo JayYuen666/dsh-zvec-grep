@@ -139,6 +139,7 @@ export interface UiMessages {
   readonly backendLlamaCpp: string;
   readonly backendTransformersJs: string;
   readonly backendModel2Vec: string;
+  readonly backendBekko: string;
 }
 
 /**
@@ -209,14 +210,14 @@ export const UI_MESSAGES: MessagesCatalog<UiMessages> = {
     outOfRange: "超出允许范围，未保存",
     embeddingLabel: "默认 embedding",
     embeddingHint:
-      "本地模型直接可选；远程 qwen 模型需在插件部署配置里打开 allowRemoteEmbedding（内容会送往外部端点，首次索引需 zg --auth grant 授权）。只影响「新建」索引；切换并保存后，已有索引需点下方「重建」重新 embedding",
+      "本地模型直接可选；远程 qwen 或自定义 http/<名称> 模型需在插件部署配置里打开 allowRemoteEmbedding（内容会送往外部端点，首次索引需 zg --auth grant 授权；自定义模型先在 zg 全局 config.json 的 models 表定义，并在默认模型设置里填入该引用）。只影响「新建」索引；切换并保存后，已有索引需点下方「重建」重新 embedding",
     transportLabel: "检索传输方式",
     transportHint:
       "自动 = 守护进程在跑时检索走 MCP（常驻模型池、队列调度），否则走 CLI；仅 CLI = 永不碰守护进程；仅 MCP = 检索恒走守护进程，缺席时由插件自动拉起（会开 127.0.0.1:7999 回环端口；拉起失败会明确报错而不是回退 CLI）",
     transportAuto: "自动（守护进程在跑走 MCP，否则 CLI）",
     transportCli: "仅 CLI（每次 spawn zg 进程）",
     transportMcp: "仅 MCP（走守护进程，缺席自动拉起）",
-    backendRemote: "qwen 远程（内容出本机，需部署开放并授权）",
+    backendRemote: "远程（qwen / 自定义 http，内容出本机，需部署开放并授权）",
     limitLabel: "默认每组结果数",
     limitInvalid: "请输入 {min}-{max} 的整数",
     limitClamped: "已钳到 {min}-{max} 范围：{value}",
@@ -253,7 +254,7 @@ export const UI_MESSAGES: MessagesCatalog<UiMessages> = {
     rebuildExitCode: "重建进程退出码 {exitCode}（zg 未安装/权限不足/沙箱拒绝都会走到这里）",
     rebuildExitUnknown: "重建没有可判定的结果（应答的 status 无法识别，或缺少进程退出码）",
     rebuildMissingJobId: "启动重建失败：应答缺 jobId",
-    rebuildRootNotAbsolute: "root 必须是绝对路径（以 / 开头）",
+    rebuildRootNotAbsolute: "root 必须是绝对路径",
     rebuildUnavailable: "宿主没有提供工作区重建读面（未装远程服务）",
     rebuildRemoteMissing: "工作区重建读面不可用：宿主网关没有提供 remote 服务",
     rebuildNamespaceMissing: "{serviceKey} 未提供：宿主网关没有挂上这枚命名空间",
@@ -261,6 +262,7 @@ export const UI_MESSAGES: MessagesCatalog<UiMessages> = {
     backendLlamaCpp: "llama-cpp（原生，需 node-llama-cpp）",
     backendTransformersJs: "transformers-js（纯 JS ONNX）",
     backendModel2Vec: "model2vec（纯 JS worker，最轻）",
+    backendBekko: "bekko（int8 ONNX，长上下文）",
   },
   en: {
     statusReadOnly: "This scope is read-only",
@@ -282,10 +284,12 @@ export const UI_MESSAGES: MessagesCatalog<UiMessages> = {
     outOfRange: "Out of the allowed range — not saved",
     embeddingLabel: "Default embedding",
     embeddingHint:
-      "Local models are always selectable; the remote qwen models additionally require " +
-      "allowRemoteEmbedding in the deployment config (content leaves the machine, and the first " +
-      "index build needs a zg --auth grant). Affects newly built indexes only; after switching and " +
-      "saving, press Rebuild below to re-embed existing indexes",
+      "Local models are always selectable; remote qwen models or a custom http/<name> model " +
+      "additionally require allowRemoteEmbedding in the deployment config (content leaves the " +
+      "machine, and the first index build needs a zg --auth grant; define custom models under " +
+      "models in the zg global config.json first, then set that reference as the default). " +
+      "Affects newly built indexes only; after switching and saving, press Rebuild below to " +
+      "re-embed existing indexes",
     transportLabel: "Search transport",
     transportHint:
       "auto = searches go through the daemon (MCP) when it is running, CLI otherwise; CLI-only = " +
@@ -295,7 +299,8 @@ export const UI_MESSAGES: MessagesCatalog<UiMessages> = {
     transportAuto: "auto (daemon → MCP, otherwise CLI)",
     transportCli: "CLI only (spawn zg each call)",
     transportMcp: "MCP only (via daemon, auto-started when absent)",
-    backendRemote: "qwen remote (content leaves the machine; needs the deployment switch + grant)",
+    backendRemote:
+      "remote (qwen / custom http; content leaves the machine; needs the deployment switch + grant)",
     limitLabel: "Default hits per group",
     limitInvalid: "enter an integer between {min} and {max}",
     limitClamped: "clamped into the {min}-{max} range: {value}",
@@ -340,7 +345,7 @@ export const UI_MESSAGES: MessagesCatalog<UiMessages> = {
     rebuildExitUnknown:
       "the rebuild has no determinable outcome (the response status is unrecognized, or its exit code is missing)",
     rebuildMissingJobId: "failed to start the rebuild: the response has no jobId",
-    rebuildRootNotAbsolute: "root must be an absolute path (starting with /)",
+    rebuildRootNotAbsolute: "root must be an absolute path",
     rebuildUnavailable: "the host does not expose the rebuild Remote API",
     rebuildRemoteMissing:
       "the rebuild Remote API is unavailable: the host gateway provides no remote service",
@@ -350,5 +355,6 @@ export const UI_MESSAGES: MessagesCatalog<UiMessages> = {
     backendLlamaCpp: "llama-cpp (native, requires node-llama-cpp)",
     backendTransformersJs: "transformers-js (pure JS ONNX)",
     backendModel2Vec: "model2vec (pure JS worker, lightest)",
+    backendBekko: "bekko (int8 ONNX, long context)",
   },
 };

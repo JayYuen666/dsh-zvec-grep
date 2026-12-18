@@ -27,6 +27,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Context } from "@deepseek-ai/cordis";
 import { Context as CordisContext } from "@deepseek-ai/cordis";
+import { MemorySessionDataService } from "@deepseek-ai/dsh-agent-loop-testkit";
 import { SessionStore } from "@deepseek-ai/dsh-session-store";
 import { SessionProjectionRegistry } from "@deepseek-ai/dsh-session-projection";
 import { SystemPrompt } from "@deepseek-ai/dsh-system-prompt";
@@ -97,6 +98,8 @@ function agentOf(cwd: string, id = "sess-1"): BatchAgent {
   // 而投影按 `session.readonlyView()` 建 cell——替身必须给出与真实 Session 同形的只读视图
   // （header + 空日志），否则 resolve 会以 `readonlyView is not a function` 降级成不带策略。
   const header = { cwd };
+  // 官方 projection 驱动从 readonlyView 建 cell 时会读这些历史接口；替身按官方形状补齐，
+  // 本包生产代码不调用它们（见 lib 下无 snapshotEvents / eventAt 读取）。
   const view = {
     header,
     inheritedEventCount: 0,
@@ -189,6 +192,7 @@ export async function startHost(
   let pluginFiber!: { dispose: () => Promise<unknown> };
   try {
     await load(SessionStore);
+    await load(MemorySessionDataService);
     await load(SessionProjectionRegistry);
     await load(SystemPrompt);
     await load(ToolRuntime);
@@ -538,7 +542,7 @@ export function installFakeZg(options: { ms?: number; pidFile: string }): () => 
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 const argv = process.argv.slice(2);
 if (argv.includes("--version")) {
-  process.stdout.write("0.3.0\\n");
+  process.stdout.write("0.3.1\\n");
   process.exit(0);
 }
 const pidFile = ${JSON.stringify(options.pidFile)};
@@ -632,7 +636,7 @@ writeFileSync(${JSON.stringify(dumpFile)}, JSON.stringify({
   ${JSON.stringify(DUMP_SECRET_FIELD)}: process.env[${JSON.stringify(DUMP_ENV_KEY_NAME)}] ?? null,
   TERM: process.env.TERM ?? null,
 }));
-process.stdout.write("0.3.0\\n");
+process.stdout.write("0.3.1\\n");
 `;
   return installFakeBin(script).cleanup;
 }
@@ -651,7 +655,7 @@ export function installDaemonStartZg(): () => void {
   const script = `#!/usr/bin/env node
 const argv = process.argv.slice(2);
 if (argv.includes("--version")) {
-  process.stdout.write("0.3.0\\n");
+  process.stdout.write("0.3.1\\n");
   process.exit(0);
 }
 process.exit(0);

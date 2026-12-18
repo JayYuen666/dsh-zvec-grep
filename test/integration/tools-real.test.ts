@@ -1,4 +1,4 @@
-// 工具执行上下文的**真实宿主**集成测试：本包插件装进官方服务栈，三个 zg_* 工具经官方
+// 工具执行上下文的**真实宿主**集成测试：本包插件装进官方服务栈，五个 zg_* 工具经官方
 // ToolRuntime.execute 全流水线（pre-execute → guard → 调度 → render）跑，命令由官方 bash
 // 执行器真 spawn 给真 zg CLI。这里断的是**跨件契约**，不是本包自己的纯函数：
 //
@@ -45,13 +45,19 @@ describe("真实宿主：工具执行面", () => {
   });
 
   describe("真实宿主：工具注册与官方参数表子集", () => {
-    it("三个工具经官方注册入口登记，且参数表过官方 JSON Schema 子集校验", async () => {
+    it("五个工具经官方注册入口登记，且参数表过官方 JSON Schema 子集校验", async () => {
       const host = await startHost();
       try {
         const names = host.ctx.tools.getAll().map((row) => row.name);
 
-        // 契约是「登记这三枚、且只有这三枚」；登记顺序不是本用例的承诺（顺序变了不该红）。
-        expect(names.toSorted()).toStrictEqual(["zg_index", "zg_search", "zg_status"]);
+        // 契约是「登记这五枚、且只有这五枚」；登记顺序不是本用例的承诺（顺序变了不该红）。
+        expect(names.toSorted()).toStrictEqual([
+          "zg_callees",
+          "zg_callers",
+          "zg_index",
+          "zg_search",
+          "zg_status",
+        ]);
 
         for (const name of names) {
           const definition = host.ctx.tools.get(name);
@@ -87,6 +93,12 @@ describe("真实宿主：工具执行面", () => {
           "module",
           "value",
         ]);
+
+        const callersTool = host.ctx.tools.get("zg_callers");
+
+        assert.ok(callersTool !== undefined, "zg_callers 没经官方注册面登记");
+
+        expect(callersTool.parameters).toMatchObject({ required: ["symbol"] });
       } finally {
         await host.dispose();
       }
@@ -125,7 +137,7 @@ describe("真实宿主：工具执行面", () => {
     }, 60_000);
   });
 
-  describe("真实宿主：三位工具的真 zg 执行", () => {
+  describe("真实宿主：工具的真 zg 执行", () => {
     it("zg_status 把真 zg 的原状报告原样交回", async () => {
       const host = await startHost();
       const ws = workspace();

@@ -103,7 +103,12 @@ const NS: LocaleNs = "zvec-grep";
 const BUNDLE_PKG = "@jayyuen66/dsh-zvec-grep";
 /** 重建轮询间隔（宿主后台进程，2s 足够跟上 zg 的进度输出）。 */
 const REBUILD_POLL_MS = 2000;
-const BACKENDS: readonly LocalEmbeddingBackend[] = ["llama-cpp", "transformers-js", "model2vec"];
+const BACKENDS: readonly LocalEmbeddingBackend[] = [
+  "llama-cpp",
+  "transformers-js",
+  "model2vec",
+  "bekko",
+];
 
 /** 重建 root 输入框的候选列表 id（与 <datalist> 配对）。 */
 const ROOT_OPTIONS_ID = "zgc-rebuild-root-options";
@@ -113,6 +118,7 @@ const BACKEND_LABEL_KEY: Record<LocalEmbeddingBackend, keyof UiMessages> = {
   "llama-cpp": "backendLlamaCpp",
   "transformers-js": "backendTransformersJs",
   model2vec: "backendModel2Vec",
+  bekko: "backendBekko",
 };
 
 /** 取设置卡快照的配置值子对象（快照契约 {status, writable, value:{...}}）。
@@ -201,8 +207,10 @@ function rebuildHintText(t: Translate, embedding: string, hasRoots: boolean): st
   });
 }
 
-/** embedding 候选的显示文本与分组（供共享 SelectField 的 options）：本地按后端三组 + 远程一组。 */
-function embeddingOptions(t: Translate): SelectOption[] {
+/** embedding 候选的显示文本与分组（供共享 SelectField 的 options）：本地按后端三组 + 远程一组。
+ * 当前已保存的默认值若形如 `http/<名称>`（自定义远程模型，不在内置清单里），补一条候选把它
+ * 显示出来——卡片本身不提供新增自定义模型的入口，定义住在 zg 全局 config.json。 */
+function embeddingOptions(t: Translate, current: string): SelectOption[] {
   const options: SelectOption[] = [];
   for (const backend of BACKENDS) {
     for (const entry of LOCAL_EMBEDDINGS) {
@@ -222,6 +230,13 @@ function embeddingOptions(t: Translate): SelectOption[] {
     options.push({
       value: entry.reference,
       label: modelOptionText(t, entry.reference, entry.dimension),
+      group: t("backendRemote"),
+    });
+  }
+  if (current.startsWith("http/") && !options.some((entry) => entry.value === current)) {
+    options.push({
+      value: current,
+      label: current,
       group: t("backendRemote"),
     });
   }
@@ -263,7 +278,7 @@ function buildModelSection(deps: CardDeps): ReactNode {
     ...splitHint(t("embeddingHint")),
     field: "defaultEmbedding",
     value: fields.embedding,
-    options: embeddingOptions(t),
+    options: embeddingOptions(t, fields.embedding),
     disabled: !editable,
     onChange: (next: string): void => {
       setField("defaultEmbedding", next);

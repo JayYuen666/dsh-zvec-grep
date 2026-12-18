@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" id="dsh-zg-boundary" width="1180" height="720" viewBox="0 0 1180 720" preserveAspectRatio="xMidYMid meet" role="img" aria-labelledby="dsh-zg-boundary-title" aria-describedby="dsh-zg-boundary-desc" xml:lang="en" font-family="Inter,system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-size="12">
   <title id="dsh-zg-boundary-title">DSH plugin · Deployment boundary: eleven off-card values, three external prerequisites</title>
-  <desc id="dsh-zg-boundary-desc">The eleven zvec-grep deployment values cover time and buffers, process and endpoint, remote embedding and root approval. They are set only in the plugin row's config: block and need a restart. The zg CLI 0.3.0 or newer and a daemon are external prerequisites.</desc>
+  <desc id="dsh-zg-boundary-desc">The eleven zvec-grep deployment values cover time and buffers, process and endpoint, remote embedding and root approval. They are set only in the plugin row's config: block and need a restart. The zg CLI 0.3.1 or newer and a daemon are external prerequisites.</desc>
   <defs>
     <linearGradient id="dsh-zg-boundary-bg" x2="100%" y2="100%"><stop offset="0" stop-color="#0a1414"/><stop offset="1" stop-color="#080f10"/></linearGradient>
     <linearGradient id="dsh-zg-boundary-accent"><stop offset="0" stop-color="#2dd4bf"/><stop offset="1" stop-color="#60a5fa"/></linearGradient>
@@ -42,7 +42,7 @@
   </g>
   <g transform="translate(414 356)">
     <rect width="352" height="235" rx="14" class="panel"/><text x="16" y="29" font-size="15" class="strong">External prerequisites</text><path d="M16 42H336M16 188H336" class="rule"/>
-    <circle cx="20" cy="55" r="2.6" fill="#2dd4bf"/><text x="32" y="59" class="copy"><tspan class="mono">zg</tspan> ≥ 0.3.0; older versions are refused <tspan x="32" y="76">before command build</tspan></text>
+    <circle cx="20" cy="55" r="2.6" fill="#2dd4bf"/><text x="32" y="59" class="copy"><tspan class="mono">zg</tspan> ≥ 0.3.1; older versions are refused <tspan x="32" y="76">before command build</tspan></text>
     <circle cx="20" cy="93" r="2.6" fill="#2dd4bf"/><text x="32" y="97" class="copy">Install: <tspan class="mono">npm i -g @zvec/zvec-grep</tspan></text>
     <circle cx="20" cy="115" r="2.6" fill="#2dd4bf"/><text x="32" y="119" class="copy">Background refresh and model pools <tspan x="32" y="136">need a daemon</tspan></text>
     <circle cx="20" cy="154" r="2.6" fill="#2dd4bf"/><text x="32" y="158" class="copy">Self-started daemon: random token, 0600 file <tspan x="32" y="175" class="mono">dsh-zvec-grep.token</tspan></text>

@@ -1,7 +1,9 @@
 // lib/embedding-catalog.ts —— embedding 候选清单（本地 + 远程两组）。
-// 数据源：zvec-grep 0.3.0 的模型目录（`zg --help models` 现量）。
-// 本地组取其中 provider === 'local' 的条目（引用、后端、维度三列与上游帮助原文逐条核对一致）；
-// 远程组取 provider === 'remote' 的三个 qwen 模型（上游 0.3.0 新增；引用与维度同源核对）。
+// 数据源：zvec-grep 0.3.1 的模型目录（`zg --help models` 现量）加未发布 HEAD 新增的两项
+// （`local/embeddinggemma-2` 与 `qwen/qwen3.7-text-embedding-flash`，同 `models/catalog/entries.rs`）。
+// 本地组取其中 provider === 'local' 的条目（引用、后端、维度三列与上游目录逐条核对一致）；
+// 远程组取 provider === 'remote'/qwen 的四个模型（引用与维度同源核对），另有全局配置
+// `models["http/<名称>"]` 定义的自定义远程模型（引用形如 `http/<名称>`，不经本清单枚举）。
 // 这是卡片的单一数据源：host.ts（默认值校验）
 // 与 src/client-entry.ts（<select> 候选）都从这里取；zg 自身在 index 时还会
 // 二次校验，未知引用会拒绝，双保险。
@@ -11,7 +13,12 @@
 // 而不是文案：它写在下面的分组注释里，不另立一张没有消费者的双语字典。
 
 /** 本地后端白名单（单一来源）：联合类型由它推导，测试与运行时判据共用同一份。 */
-export const LOCAL_EMBEDDING_BACKENDS = ["llama-cpp", "transformers-js", "model2vec"] as const;
+export const LOCAL_EMBEDDING_BACKENDS = [
+  "llama-cpp",
+  "transformers-js",
+  "model2vec",
+  "bekko",
+] as const;
 export type LocalEmbeddingBackend = (typeof LOCAL_EMBEDDING_BACKENDS)[number];
 
 /** 字段全 readonly：候选清单是不可变数据，消费者改写条目会造出「卡片显示的维度与
@@ -33,13 +40,16 @@ export const DEFAULT_EMBEDDING = "local/qwen3-embedding-0.6b";
 const TRANSFORMERS_JS_BACKEND: LocalEmbeddingBackend = "transformers-js";
 
 /**
- * 本地候选清单，按后端分三档（体积/语言规则，清单与 zg 0.3.0 的 `zg --help models` 现量核对）：
+ * 本地候选清单，按后端分四档（体积/语言规则，清单与 zg 0.3.1 及 HEAD 的 `zg --help models` 现量核对）：
  *   - llama-cpp：qwen3-embedding-0.6b 约 640MB（本包默认）、
- *     embeddinggemma-300m 约 300MB（英文）——两档都要原生件，Metal 加速由 zg 侧 device=auto 试；
+ *     embeddinggemma-300m 约 300MB（英文）、embeddinggemma-2（768 维、8192 上下文，HEAD 新增）
+ *     ——都要原生件，Metal 加速由 zg 侧 device=auto 试；
  *   - model2vec：potion-code-16m-v2 约 32MB（代码专用、最轻最快）、potion-multilingual-128m
  *     （多语言轻量）、potion-retrieval-32m（通用检索）——纯 JS worker，零原生依赖；
  *   - transformers-js：其余 ONNX 小模型，384 维那批是英文/多语言轻量档，768 维那批里
- *     jina 面向代码、gte/nomic 面向 8192 长文。
+ *     jina 面向代码、gte/nomic 面向 8192 长文；
+ *   - bekko：bekko-256-int8 约 52MB 的 256 维 int8 ONNX 模型，长上下文（32768 tokens），
+ *     面向纯文本工作区的轻量本地方案。
  */
 const EMBEDDINGS: LocalEmbeddingOption[] = [
   {
@@ -49,6 +59,11 @@ const EMBEDDINGS: LocalEmbeddingOption[] = [
   },
   {
     reference: "local/embeddinggemma-300m",
+    backend: "llama-cpp",
+    dimension: 768,
+  },
+  {
+    reference: "local/embeddinggemma-2",
     backend: "llama-cpp",
     dimension: 768,
   },
@@ -97,6 +112,11 @@ const EMBEDDINGS: LocalEmbeddingOption[] = [
     backend: TRANSFORMERS_JS_BACKEND,
     dimension: 768,
   },
+  {
+    reference: "local/bekko-256-int8",
+    backend: "bekko",
+    dimension: 256,
+  },
 ];
 
 export const LOCAL_EMBEDDINGS: readonly LocalEmbeddingOption[] = Object.freeze(
@@ -109,12 +129,14 @@ export function isLocalEmbedding(reference: string): boolean {
 }
 
 /**
- * 远程 embedding 候选清单（上游 0.3.0 新增的三个 qwen 远程模型，`zg --help models` 现量）。
+ * 远程 embedding 候选清单（0.3.0 的三个 qwen 远程模型加 HEAD 新增的 flash，`zg --help models` 现量）。
  * 远程模型的语义与本地完全不同：索引/查询向量会把**工作区内容**送到上游端点，因此本包
  * 对它有三道独立的闸（见 lib/cli.ts 的 indexEmbedding 与 host.ts 的 allowRemoteEmbedding）：
  * 部署配置显式开放 + 命令带 `--allow-remote`（或用户预先 `zg --auth grant` 持久授权）+
  * 凭据只走环境变量。清单收进来的意义是「开放后能选哪些」是**闭集**——`allowRemote=true`
- * 放行的是这张清单，不是任意前缀的引用（`evil/http://attacker/x` 这类值在任何开关下都不放行）。
+ * 放行的是这张清单与形如 `http/<名称>` 的自定义远程模型（需在 zg 全局 config.json 的
+ * `models["http/<名称>"]` 定义），不是任意前缀的引用（`evil/http://attacker/x` 这类值在
+ * 任何开关下都不放行）。
  */
 /** 远程条目（维度与 token 上限取自上游帮助的 DIMS/TOKENS 两列）。 */
 export interface RemoteEmbeddingOption {
@@ -125,6 +147,7 @@ export interface RemoteEmbeddingOption {
 const REMOTE_EMBEDDINGS: RemoteEmbeddingOption[] = [
   { reference: "qwen/qwen3-vl-embedding", dimension: 2560 },
   { reference: "qwen/qwen3.7-text-embedding", dimension: 1024 },
+  { reference: "qwen/qwen3.7-text-embedding-flash", dimension: 1024 },
   { reference: "qwen/text-embedding-v4", dimension: 1024 },
 ];
 
@@ -140,4 +163,21 @@ export function isRemoteEmbedding(reference: string): boolean {
 /** 构造期 allowlist 的全集：本地 ∪ 远程。未知引用在任何部署开关下都不放行。 */
 export function isKnownEmbedding(reference: string): boolean {
   return isLocalEmbedding(reference) || isRemoteEmbedding(reference);
+}
+
+/**
+ * 自定义 HTTP 远程模型引用：`http/<名称>`，名称字符集与 zg 的 `valid_model_reference`
+ * 对齐（ASCII 字母数字与 `.` `_` `-`，非空）。模型定义住在 zg 全局 config.json 的
+ * `models["http/<名称>"]`，因此这里只能校验形状，能否解析由 zg 自己判。
+ */
+const CUSTOM_HTTP_EMBEDDING_SHAPE = /^http\/[\w.-]+$/u;
+
+/** 是否是 `http/<名称>` 形状的自定义远程模型引用（trim 后精确匹配）。 */
+export function isCustomHttpEmbedding(reference: string): boolean {
+  return CUSTOM_HTTP_EMBEDDING_SHAPE.test(reference.trim());
+}
+
+/** 远程类引用（内置 qwen 远程模型或自定义 http 模型），都需要 allowRemoteEmbedding 放行。 */
+export function isRemoteClassEmbedding(reference: string): boolean {
+  return isRemoteEmbedding(reference) || isCustomHttpEmbedding(reference);
 }

@@ -45,6 +45,11 @@ import {
 } from "@jayyuen66/dsh-plugin-shared/tool";
 
 import { assertAbsoluteRoot, buildIndexCommand } from "./cli.ts";
+import {
+  NO_ZG_CAPABILITIES,
+  requestedIndexOptions,
+  type ZgCapabilities,
+} from "./zg-capabilities.ts";
 import type { IndexArgs } from "./cli.ts";
 import { assertIgnoreFilesExist } from "./index-preflight.ts";
 import { fill } from "./messages.ts";
@@ -120,7 +125,7 @@ export interface RebuildLedger {
   has: (root: string) => boolean;
 }
 
-/** 守护进程就绪门槛（与三条工具共用同一份缓存）。 */
+/** 守护进程就绪门槛（与五个工具共用同一份缓存）。 */
 export interface RebuildServerGate {
   ready: () => Promise<boolean>;
 }
@@ -150,8 +155,13 @@ export interface IndexWriteRoutes {
   records: Map<string, RebuildRecord>;
   /** 活跃重建状态源：远程方法与模型侧索引工具共用，占位互斥跨入口成立。 */
   rebuilds: RebuildRegistry;
-  /** zg 版本下限：起 zg 之前先过一道（与三条工具共用同一份缓存）。 */
+  /** zg 版本下限：起 zg 之前先过一道（与五个工具共用同一份缓存）。 */
   versionGate: RebuildVersionGate;
+  /**
+   * 当前 zg 的索引参数能力表（可选：远程重建路径不会带新索引参数，缺席时按全不支持处理）。
+   * 模型侧后台索引用新参数时在这里现取一次，供 buildIndexCommand 做能力门。
+   */
+  indexCapabilities?: () => Promise<ZgCapabilities>;
   /**
    * 传给 zg 子进程的追加环境变量（transport=mcp 自启 daemon 时是 ZVEC_GREP_SERVER_TOKEN）。
    * 可选：缺席即不带（默认部署没有插件自启的 daemon，也就没有 token）。现取不存值——
@@ -611,13 +621,15 @@ export async function spawnIndexWrite(
       assertAbsoluteRoot(indexArgs.root, started, platform),
       started,
     );
-    const built = buildIndexCommand(
-      { ...indexArgs, platform },
-      embedding,
-      started,
-      readClientMode(config, started),
-      allowRemoteEmbedding(config),
-    );
+    const capabilities =
+      requestedIndexOptions(indexArgs).length > 0 && routes.indexCapabilities !== undefined
+        ? await routes.indexCapabilities()
+        : NO_ZG_CAPABILITIES;
+    const built = buildIndexCommand({ ...indexArgs, platform }, embedding, started, {
+      mode: readClientMode(config, started),
+      allowRemote: allowRemoteEmbedding(config),
+      capabilities,
+    });
     const env = zgEnv(config, routes.daemonEnv?.());
     // 注：后台路径显式带 onExpiry:'none' 取无界（0.1.7 起 bash-local resolve 缺省
     // 'kill'，不传就会被缺省 timeoutMs 杀掉），deadline 由下面宿主 timer 挂的 kill
@@ -788,7 +800,7 @@ export class ZvecRebuildService extends TypertRemoteService {
   // oxlint-disable-next-line eslint/new-cap -- `@Remote(…)` 是装饰器工厂，不是构造调用
   @Remote("roots")
   public async roots(): Promise<RebuildRoots> {
-    // 守护进程就绪态走 TTL 缓存（与三条工具同一份），卡片每开一次不至于多起一次 zg。
+    // 守护进程就绪态走 TTL 缓存（与五个工具同一份），卡片每开一次不至于多起一次 zg。
     // 探测失败只说明守护进程没就绪，不该让白名单一起拿不到：读取接口保留，标 false。
     let serverReady = false;
     try {

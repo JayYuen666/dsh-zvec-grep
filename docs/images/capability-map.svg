@@ -3,8 +3,8 @@
      class="dsh-radar" role="img"
      aria-labelledby="dsh-radar-title"
      aria-describedby="dsh-radar-desc">
-  <title id="dsh-radar-title">DSH PLUGIN · SEMANTIC RADAR — Three tools sweep your workspace semantically</title>
-  <desc id="dsh-radar-desc">BM25 + vector + RRF fusion behind a search-first quota; the zg CLI and index stay local.</desc>
+  <title id="dsh-radar-title">DSH PLUGIN · SEMANTIC RADAR — Five tools sweep your workspace semantically and query call relationships</title>
+  <desc id="dsh-radar-desc">BM25 + vector + RRF fusion and symbol call relationships behind a search-first quota; the zg CLI and index stay local.</desc>
 
   <defs>
     <linearGradient id="dsh-radar-bg" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -128,14 +128,14 @@
   <text x="56" y="48" font-size="12.5" font-weight="700" letter-spacing="2.4"
         fill="url(#dsh-radar-accent)">DSH PLUGIN · SEMANTIC RADAR</text>
   <text x="56" y="86" font-size="32" letter-spacing="-.4"
-        class="heading">Three tools sweep your workspace semantically</text>
+        class="heading">Five tools: semantic search and call relationships</text>
   <text x="56" y="120" font-size="15"
-        class="muted">BM25 + vector + RRF fusion behind a search-first quota; the zg CLI and index stay local.</text>
+        class="muted">BM25 + vector + RRF fusion and symbol call relationships behind a search-first quota; the zg CLI and index stay local.</text>
 
   <rect x="944" y="45" width="112" height="30" rx="15"
         fill="url(#dsh-radar-tint)" stroke="#2dd4bf" stroke-opacity=".4"/>
   <circle cx="963" cy="60" r="3.5" class="teal"/>
-  <text x="975" y="64.5" font-size="12.5" font-weight="650" class="teal">zg ≥ 0.3.0</text>
+  <text x="975" y="64.5" font-size="12.5" font-weight="650" class="teal">zg ≥ 0.3.1</text>
 
   <rect x="1072" y="34" width="52" height="52" rx="16" class="icon-tile"/>
   <g transform="translate(1086 48)" class="icon" aria-hidden="true">
@@ -162,7 +162,7 @@
     <g class="copy" font-size="12.5">
       <text x="36" y="84">command-line grep / rg intercepted</text>
       <text x="36" y="110">one indexed search unlocks 3 greps</text>
-      <text x="36" y="136">quota shared by root session × index root</text>
+      <text x="36" y="136">relationship queries grant no quota</text>
     </g>
 
     <rect x="18" y="166" width="180" height="30" rx="15" class="tag" stroke="#2dd4bf"/>
@@ -186,7 +186,7 @@
       <circle cx="22" cy="132" r="2.2"/>
     </g>
     <g class="copy" font-size="12.5">
-      <text x="36" y="84">11 local candidates, 3 backends</text>
+      <text x="36" y="84">12 local candidates, 4 backends</text>
       <text x="36" y="110">default local/qwen3-embedding-0.6b</text>
       <text x="36" y="136">3 remote qwen, off by default</text>
     </g>
@@ -234,6 +234,18 @@
       <text x="72" y="25" font-size="13" font-weight="650" class="mono teal">zg_status</text>
       <text x="72" y="45" font-size="11.5" class="muted">readiness + progress</text>
       <circle cx="72" cy="60" r="2.6" class="teal" fill-opacity=".9"/>
+    </g>
+
+    <g transform="translate(16 300)" text-anchor="middle">
+      <rect width="156" height="54" rx="12" class="node"/>
+      <text x="78" y="23" font-size="13" font-weight="650" class="mono teal">zg_callers</text>
+      <text x="78" y="42" font-size="11.5" class="muted">incoming call sites</text>
+    </g>
+
+    <g transform="translate(208 300)" text-anchor="middle">
+      <rect width="156" height="54" rx="12" class="node"/>
+      <text x="78" y="23" font-size="13" font-weight="650" class="mono teal">zg_callees</text>
+      <text x="78" y="42" font-size="11.5" class="muted">outgoing call sites</text>
     </g>
 
     <g transform="translate(115 206)" text-anchor="middle">

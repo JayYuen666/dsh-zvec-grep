@@ -122,7 +122,7 @@ describe("两份 README 的宿主支持窗口与 manifest 同源", () => {
       ).toBeGreaterThanOrEqual(2);
 
       // 全文的 caret 范围必须恰好是这两条：旧值即使与新值并存也会被这一条点出来。
-      const ranges = Array.from(text.matchAll(/\^0\.2\.[0-9A-Za-z.-]+/gu), (hit) => hit[0]);
+      const ranges = Array.from(text.matchAll(/\^0\.\d+\.\d+-[0-9A-Za-z.-]+/gu), (hit) => hit[0]);
 
       expect(new Set(ranges), `${name} 里还留着 engines.dsh 之外的支持窗口`).toStrictEqual(
         new Set(arms),

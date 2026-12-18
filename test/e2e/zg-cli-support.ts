@@ -125,7 +125,9 @@ export const LOCAL_EMBEDDING = "local/potion-code-16m-v2";
 
 /** 索引命令的本包规则：embedding / 文案表 / clientMode 缺省那一路都收在这里，调用点只递 args。 */
 export function indexCommand(args: IndexArgs, mode?: ClientMode): BuiltCommand {
-  return buildIndexCommand(args, LOCAL_EMBEDDING, messages, clientModeOf(mode, messages));
+  return buildIndexCommand(args, LOCAL_EMBEDDING, messages, {
+    mode: clientModeOf(mode, messages),
+  });
 }
 
 /** 样本文件名与统一检索字面量（断言里多次引用）。 */

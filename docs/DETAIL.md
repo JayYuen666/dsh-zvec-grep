@@ -1,6 +1,6 @@
 # Zvec indexed search
 
-![Semantic radar: three zg tools surrounded by the search-first quota, CLI/MCP transport, embedding catalog and Rebuild jobs.](images/capability-map.svg)
+![Semantic radar: five zg tools (including graph-indexed zg_callers / zg_callees relationship queries) surrounded by the search-first quota, CLI/MCP transport, embedding catalog and Rebuild jobs.](images/capability-map.svg)
 
 ![Six stations: query and root, search-first gate, index embedding, daemon search, ranked results, optional rebuild.](images/search-flow.svg)
 
