@@ -28,11 +28,13 @@ import type { ZgDeployConfig } from "../lib/zg-config.ts";
 import type { RebuildRegistry } from "../lib/rebuild-state.ts";
 import { REBUILD_REMOTE_NAMESPACE } from "../lib/rebuild-shape.ts";
 import { REBUILD_DESCRIPTORS, createRebuildReader } from "../src/rebuild-reader.ts";
+import { remoteServiceKey } from "@jayyuen66/dsh-plugin-shared/client";
 import type { RemoteHost } from "@jayyuen66/dsh-plugin-shared/client";
 import { MESSAGES } from "../lib/messages.ts";
 
 /** 本包重建作业的命令形状（0.3.0 旗标形态）：多处用例共用，避免同一字面量散落。 */
 const REBUILD_COMMAND = "zg --index /repo --rebuild";
+const SERVICE_KEY = remoteServiceKey(REBUILD_REMOTE_NAMESPACE);
 
 /** 最小依赖：方法在这些用例里只会走到「注册表缺席 / 空侧表 / 空白名单」三支。 */
 function depsOf(platform: PathPlatform = runtimePlatform()): ZvecRebuildDeps {
@@ -81,6 +83,10 @@ function depsOf(platform: PathPlatform = runtimePlatform()): ZvecRebuildDeps {
 }
 
 describe("官方 Typert Remote 源模式：重建服务", () => {
+  it("远程服务键使用冒号分隔契约，不沿用旧点号命名空间", () => {
+    assert.equal(SERVICE_KEY, "remote:zvecGrepRebuild");
+  });
+
   it("装进真 Context：服务键可取回，三个方法都带 @Remote 标记", () => {
     const ctx = new Context();
     assert.equal(installRebuildRemote(ctx, depsOf()), true);
@@ -152,6 +158,19 @@ describe("官方 Typert Remote 源模式：重建服务", () => {
     installRebuildRemote(ctx, deps);
     const service = ctx.get(REBUILD_REMOTE_NAMESPACE) as ZvecRebuildService;
     assert.deepEqual(await service.roots(), { roots: [], serverReady: false });
+  });
+
+  it("模型目录探测抛错：省略 embeddingCatalog，不影响 roots 与就绪态", async () => {
+    const ctx = new Context();
+    const deps = depsOf();
+    deps.versionGate.modelCatalog = async () => {
+      throw new Error("help models unavailable");
+    };
+    installRebuildRemote(ctx, deps);
+    const service = ctx.get(REBUILD_REMOTE_NAMESPACE) as ZvecRebuildService;
+    const roots = await service.roots();
+    assert.deepEqual(roots, { roots: [], serverReady: false });
+    assert.equal("embeddingCatalog" in roots, false);
   });
 
   it("历史裁剪抛错：先杀掉刚起的进程再交回启动失败，不把异常穿过本函数", () => {
@@ -333,8 +352,6 @@ function namespaceStub(
     status: ok(overrides.status ?? { ok: true, value: { ok: true, status: "running" } }),
   };
 }
-
-const SERVICE_KEY = `remote.${REBUILD_REMOTE_NAMESPACE}`;
 
 /** remote/服务表替身的可编程选项。 */
 interface HostStubOptions {

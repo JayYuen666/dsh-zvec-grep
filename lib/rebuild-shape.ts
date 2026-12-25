@@ -8,6 +8,11 @@
 // failed）。这里独立写死而不是从 `@deepseek-ai/dsh-jobs` 借类型：客户端类型程序不该
 // 被拖进宿主包的类型图，而服务侧把 `view.status` 赋给这个联合时，官方一旦增删状态词
 // 就是编译错误——漂移仍由眼睛之外的东西钉住。
+//
+// embedding 目录是**类型-only** 引用：本文件运行时仍只有常量一个，模型解析逻辑不会
+// 被打进客户端 bundle（客户端只消费结构）。
+
+import type { EmbeddingCatalogResolution } from "./embedding-catalog.ts";
 
 /** 宿主服务键 = 客户端线上命名空间（两侧共用的唯一来源）。 */
 export const REBUILD_REMOTE_NAMESPACE = "zvecGrepRebuild";
@@ -21,6 +26,12 @@ export type RebuildJobStatus = "running" | "stopping" | "completed" | "killed" |
 export interface RebuildRoots {
   readonly roots: readonly string[];
   readonly serverReady: boolean | undefined;
+  /**
+   * 按当前 zg 帮助/版本/实验开关解析的模型目录。旧宿主或探测失败时缺省，卡片回落
+   * 0.3.1 基线；存在时设置卡只渲染其中的内置模型，自定义 http 项仍由远程部署开关与
+   * 已保存值的兼容追加处理。
+   */
+  readonly embeddingCatalog?: EmbeddingCatalogResolution | undefined;
 }
 
 /** 启动请求：wire 字段名与宿主方法的参数名同源（源码模式下网关按签名取参数名）。 */

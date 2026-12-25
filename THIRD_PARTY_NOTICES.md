@@ -24,8 +24,9 @@
   首尾空白容忍），读不懂（多行、`0.3.0-rc.1`、`>=0.3.0`、探测失败）一律放行而不是拦死命令——把
   「探测不到」判成「太旧」，等于拿一个猜出来的版本拦住真实用户。
 - 数据边界：索引与向量库（`.zvec-grep/`、`manifest.json`）由上游读写。本包只读 `manifest.json` 的
-  `indexVersion` 与 `sourceRoot.recordedPath`，用于「这份清单是不是本包认得的索引、覆不覆盖目标根」
-  的判定；其余字段与索引本体不解析，也从不写入或改写。
+  `indexVersion` 与 `sourceRoot.recordedPath`，用于判断磁盘清单是否达到本包识别的格式下限、是否覆盖
+  目标根；是否需要重建另以 `zg status` 输出中的 `indexVersion`/`index_version`、`rebuild required`
+  与版本不匹配错误为准。其余字段与索引本体不解析，也从不写入或改写。
 
 ## 编译期与运行期依赖
 
@@ -35,12 +36,15 @@
 - shared 自己的宿主包 peer（含 `@deepseek-ai/dsh-output-retention`）由 dsh 运行时提供——本包必须把
   这几枚也声明在 peer ∪ dev 上，否则装出去即 `ERR_MODULE_NOT_FOUND`（判据见
   `test/publish-manifest.test.ts`）。
+- `@deepseek-ai/dsh-fs-patch` 是 shared 的普通依赖，随 shared 安装；本包没有运行期或类型导入，因此
+  不重复声明在 peer 或 devDependencies。`fast-xml-parser` 仅用于 shared 门禁的 SVG 校验，保留在
+  devDependencies，不进入发布包运行期依赖。
 
 ## 宿主：dsh 与 `@deepseek-ai/*`
 
-- 本包只按 dsh 公开的插件接口（cordis 注册入口与 `dsh-*` 的服务类型）编写，不复制宿主代码；宿主包
-  一律走 peer，绝不进 `dependencies`（理由是消费侧安装布局会物化出第二份宿主类型，同文件里那条
-  检查写着）。
+- 本包只按 dsh 公开的插件接口（cordis 注册入口与 `dsh-*` 的服务类型）编写，不复制宿主代码；按值
+  导入的宿主包走 peer 并在 dev 同版钉版，仅类型使用的宿主包只进 devDependencies，任何宿主包都不进
+  `dependencies`（理由是消费侧安装布局会物化出第二份宿主类型，同文件里那条检查写着）。
 
 ## embedding 权重
 

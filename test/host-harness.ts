@@ -71,6 +71,37 @@ export const ZG_MANIFEST_FILE = "manifest.json";
 export const ZG_VERSION_COMMAND = "zg --version";
 /** 索引参数能力探测命令（与 host.ts 的 probeZgIndexHelp 同源）。 */
 export const ZG_INDEX_HELP_COMMAND = "zg --help index";
+/** embedding 模型目录探测命令（与 host.ts 的 probeZgModelsHelp 同源）。 */
+export const ZG_MODELS_HELP_COMMAND = "zg --help models";
+/** 0.3.1 实测模型目录；默认夹具让生产路径的能力探测不挤占业务命令队列。 */
+export const ZG_MODELS_HELP_OK = [
+  "Supported text embedding models (one per workspace):",
+  "  MODEL                               RUNTIME  INPUT       DIMS  TOKENS  BACKEND",
+  "  ----------------------------------  -------  ----------  ----  ------  ---------------",
+  "  local/all-minilm-l6-v2              local    text         384     256  transformers",
+  "  local/bekko-256-int8                local    text         256   32768  bekko",
+  "  local/bge-small-en-v1.5             local    text         384     512  transformers",
+  "  local/embeddinggemma-300m           local    text         768    2048  llama-cpp",
+  "  local/gte-modernbert-base           local    text         768    8192  transformers",
+  "  local/jina-embeddings-v2-base-code  local    text         768    8192  transformers",
+  "  local/multilingual-e5-small         local    text         384     512  transformers",
+  "  local/nomic-embed-text-v1.5         local    text         768    8192  transformers",
+  "  local/potion-code-16m-v2            local    text         256    1024  model2vec",
+  "  local/potion-multilingual-128m      local    text         256    1024  model2vec",
+  "  local/potion-retrieval-32m           local    text         512    1024  model2vec",
+  "  local/qwen3-embedding-0.6b          local    text        1024    8192  llama-cpp",
+  "  qwen/qwen3-vl-embedding             remote   text        2560   32000  qwen",
+  "  qwen/qwen3.7-text-embedding         remote   text        1024  128000  qwen",
+  "  qwen/text-embedding-v4              remote   text        1024    8192  qwen",
+].join("\n");
+
+export function modelsHelpRun(exitCode = 0): ShellRunResult {
+  return {
+    exitCode,
+    stdout: { text: exitCode === 0 ? ZG_MODELS_HELP_OK : "" },
+    stderr: { text: exitCode === 0 ? "" : "help unavailable" },
+  };
+}
 /**
  * 就绪探测打到的端点（与 host.ts readDaemonUrl 的缺省 daemonUrl 同值独立抄一份：
  * 改了端点，这里对「探测到底打哪」的断言要先红）。0.1.23 起就绪判据是对 daemonUrl 的
@@ -365,8 +396,12 @@ export interface ShellMock {
   versionProbeCalls: ResolveRequest[];
   /** 索引参数能力探测（`zg --help index`）的请求单，同样不排进 resolveCalls。 */
   indexHelpCalls: ResolveRequest[];
+  /** embedding 模型目录探测（`zg --help models`）的请求单，不排进业务命令断言。 */
+  modelsHelpCalls: ResolveRequest[];
   /** 能力探测的交回结果；undefined 时按空 help（旧 zg，全部能力 false）处理。 */
   zgIndexHelpResult?: ShellRunResult;
+  /** embedding 模型帮助的交回结果；undefined 时使用 0.3.1 实测目录。 */
+  zgModelsHelpResult?: ShellRunResult;
   /** 能力探测执行时直接抛错（模拟执行器缺席）：按全 false 缓存不命中处理。 */
   indexHelpProbeThrows: boolean;
   /** 版本探测这一次执行要交回的结果；undefined = 健康的本机 zg（下限值本身）。 */
@@ -721,6 +756,7 @@ export function makeCtx(): MockCtx {
     resolveCalls: [],
     versionProbeCalls: [],
     indexHelpCalls: [],
+    modelsHelpCalls: [],
     indexHelpProbeThrows: false,
     zgVersionResult: undefined,
     versionProbeThrows: false,
@@ -744,6 +780,8 @@ export function makeCtx(): MockCtx {
         shell.versionProbeCalls.push(spec);
       } else if (spec.command === ZG_INDEX_HELP_COMMAND) {
         shell.indexHelpCalls.push(spec);
+      } else if (spec.command === ZG_MODELS_HELP_COMMAND) {
+        shell.modelsHelpCalls.push(spec);
       } else {
         shell.resolveCalls.push(spec);
       }
@@ -757,6 +795,7 @@ export function makeCtx(): MockCtx {
       const spec = rawSpec as { command: string; timeoutMs?: number };
       const isVersionProbe = spec.command === ZG_VERSION_COMMAND;
       const isIndexHelpProbe = spec.command === ZG_INDEX_HELP_COMMAND;
+      const isModelsHelpProbe = spec.command === ZG_MODELS_HELP_COMMAND;
       const isBackground = spec.timeoutMs === undefined;
       if (isBackground) {
         if (shell.startThrows === "error") {
@@ -829,6 +868,9 @@ export function makeCtx(): MockCtx {
             return (
               shell.zgIndexHelpResult ?? { exitCode: 0, stdout: { text: "" }, stderr: { text: "" } }
             );
+          }
+          if (isModelsHelpProbe) {
+            return shell.zgModelsHelpResult ?? modelsHelpRun();
           }
           return (
             shell.runResults.shift() ?? {

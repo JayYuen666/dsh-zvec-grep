@@ -51,6 +51,7 @@ import {
   type ZgCapabilities,
 } from "./zg-capabilities.ts";
 import type { IndexArgs } from "./cli.ts";
+import type { EmbeddingCatalogResolution } from "./embedding-catalog.ts";
 import { assertIgnoreFilesExist } from "./index-preflight.ts";
 import { fill } from "./messages.ts";
 import type { ZvecGrepMessages } from "./messages.ts";
@@ -133,6 +134,8 @@ export interface RebuildServerGate {
 /** zg 版本下限（与工具这一层共用同一份缓存，探测结果不该因入口不同而分叉）。 */
 export interface RebuildVersionGate {
   ensure: (messages: ZvecGrepMessages) => Promise<void>;
+  /** 模型目录能力（可选：旧装配/测试桩缺席时 roots 回落基线）。 */
+  modelCatalog?: () => Promise<EmbeddingCatalogResolution>;
 }
 
 /**
@@ -625,10 +628,12 @@ export async function spawnIndexWrite(
       requestedIndexOptions(indexArgs).length > 0 && routes.indexCapabilities !== undefined
         ? await routes.indexCapabilities()
         : NO_ZG_CAPABILITIES;
+    const embeddingCatalog = await routes.versionGate.modelCatalog?.();
     const built = buildIndexCommand({ ...indexArgs, platform }, embedding, started, {
       mode: readClientMode(config, started),
       allowRemote: allowRemoteEmbedding(config),
       capabilities,
+      embeddingCatalog,
     });
     const env = zgEnv(config, routes.daemonEnv?.());
     // 注：后台路径显式带 onExpiry:'none' 取无界（0.1.7 起 bash-local resolve 缺省
@@ -796,7 +801,7 @@ export class ZvecRebuildService extends TypertRemoteService {
     this.deps = deps;
   }
 
-  /** 引导读取接口：白名单里的工作区 + 守护进程就绪态（都是本插件自己的数据）。 */
+  /** 引导读取接口：白名单里的工作区、守护进程就绪态与当前 zg 的模型目录。 */
   // oxlint-disable-next-line eslint/new-cap -- `@Remote(…)` 是装饰器工厂，不是构造调用
   @Remote("roots")
   public async roots(): Promise<RebuildRoots> {
@@ -808,7 +813,23 @@ export class ZvecRebuildService extends TypertRemoteService {
     } catch {
       // gates-allow: 探测失败按未就绪处理，保留默认的 false。
     }
-    return { roots: this.deps.ledger.list(), serverReady };
+    // 模型目录探测同样不能拖垮白名单引导：版本/help 失败时目录缺省，卡片回落 0.3.1
+    // 基线；实验开关与远程授权的命令侧校验独立生效。
+    let embeddingCatalog: EmbeddingCatalogResolution | undefined;
+    try {
+      embeddingCatalog = await this.deps.versionGate.modelCatalog?.();
+    } catch {
+      // gates-allow: 模型目录探测失败时省略该字段，客户端回落已发布版本的静态目录。
+      embeddingCatalog = undefined;
+    }
+    // 旧宿主/探测失败时不带这个键；显式 `embeddingCatalog: undefined` 会破坏既有
+    // 精确深比较，也让旧客户端收到无意义字段。
+    const response: RebuildRoots = {
+      roots: this.deps.ledger.list(),
+      serverReady,
+      ...(embeddingCatalog === undefined ? {} : { embeddingCatalog }),
+    };
+    return response;
   }
 
   /**

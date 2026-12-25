@@ -20,13 +20,15 @@ import type { LocalJobRegistry } from "@deepseek-ai/dsh-jobs-local";
 import plugin, {
   createIndexProbeCache,
   createRootLedger,
+  createZgVersionGate,
   hitSummary,
   signalStderr,
   INDEX_PROBE_CACHE_MAX,
   INDEX_PROBE_TTL_MS,
 } from "../host.ts";
+import type { Config } from "../host.ts";
 import { REBUILD_HISTORY_MAX } from "../lib/rebuild-remote.ts";
-import { DEFAULT_EMBEDDING } from "../lib/embedding-catalog.ts";
+import { DEFAULT_EMBEDDING, embeddingReferenceAllowed } from "../lib/embedding-catalog.ts";
 import { MESSAGES, fill } from "../lib/messages.ts";
 import { MINIMUM_ZG_VERSION } from "../lib/zg-version.ts";
 import {
@@ -51,6 +53,7 @@ import {
   ZG_MANIFEST_FILE,
   ZG_VERSION_COMMAND,
   ZG_INDEX_HELP_COMMAND,
+  ZG_MODELS_HELP_COMMAND,
   DEFAULT_DAEMON_URL,
   SERVER_START_COMMAND,
   SERVER_STOP_COMMAND,
@@ -75,6 +78,7 @@ import {
   settledTick,
   noop,
   configDict,
+  liveConfigRefs,
   schemaDefaults,
   volatileFormOf,
   patchEntryId,
@@ -538,8 +542,8 @@ describe("zg 版本下限门槛", () => {
     );
   });
 
-  it("0.3.2+ 下 v2 残留索引按无索引处理：zg_search 先探测版本再选通道", async () => {
-    const root = bareWs("v2-032");
+  it("v2 清单仍属于受支持的索引格式：不按 semver 猜测改走穷举，实际重建状态由 zg status/错误决定", async () => {
+    const root = bareWs("v2-current");
     makeIndexed(root);
     const ctx = makeCtx();
     ctx.shell.zgVersionResult = oldVersionRun("0.3.2");
@@ -550,24 +554,28 @@ describe("zg 版本下限门槛", () => {
     };
     assert.equal(
       ctx.shell.resolveCalls[0]?.command,
-      "zg --rg 'hi' --limit 10 --device 'auto' --mode auto",
+      "zg --hybrid='hi' --limit 10 --preview short --refresh wait --device 'auto' --mode auto",
     );
-    assert.ok(out.text.startsWith(MESSAGES.zh.exhaustiveFallbackNote));
+    assert.ok(!out.text.startsWith(MESSAGES.zh.exhaustiveFallbackNote));
     assert.equal(ctx.shell.versionProbeCalls.length, 1);
   });
 
-  it("版本揭晓后清掉此前按未知版本写入的索引探测缓存", async () => {
+  it("索引探测只按清单格式下限缓存：版本揭晓不改变 v2 索引的通道选择", async () => {
     const root = ws("version-probe-cache");
     const ctx = makeCtx();
     applyTo(ctx);
     const grepExec = askExec("grep", root, root, { path: root });
-    assert.notEqual(guardOf(ctx)(grepExec), undefined, "版本未知时 v2 清单仍按旧下限认作有索引");
+    assert.notEqual(
+      guardOf(ctx)(grepExec),
+      undefined,
+      "v2 清单达到本包支持的格式下限，应触发 search-first",
+    );
     ctx.shell.zgVersionResult = oldVersionRun("0.3.2");
     ctx.shell.runResults.push(okRun("RESULT"));
     await toolOf(ctx, "zg_search").execute({ root, query: "hi" }, execOf(root));
     assert.ok(
-      (ctx.shell.resolveCalls[0]?.command ?? "").startsWith("zg --rg"),
-      "0.3.2 探测完成后旧缓存必须清空，v2 清单应改走穷举通道",
+      (ctx.shell.resolveCalls[0]?.command ?? "").startsWith("zg --hybrid"),
+      "v2 是受支持清单格式，不应由猜测的 zg 版本改写成穷举通道",
     );
   });
 
@@ -814,6 +822,8 @@ describe("host.apply 注册面", () => {
       remoteEmbeddingApiKeyFrom: "",
       // 官方用户确认开关：默认关（关着时 pre-execute 那道闸一行都不执行）。
       requireApprovalForExplicitRoot: false,
+      // HEAD 命令面（--rev/--find-definition/--image/http 模型）默认不暴露。
+      experimentalHeadCli: false,
     });
   });
 
@@ -873,6 +883,268 @@ describe("host.apply 注册面", () => {
     ]);
     assert.equal(relationProps["symbol"]?.type, "string");
     assert.equal(relationProps["limit"]?.type, "integer");
+  });
+
+  it("experimentalHeadCli 开启时暴露 HEAD 参数与 zg_definitions，关闭时执行期拒绝", async () => {
+    const root = ws("head-cli-enabled");
+    const ctx = makeCtx();
+    const originalApply = plugin.apply.bind(plugin);
+    const appliedConfigs: Config[] = [];
+    const applySpy = vi.spyOn(plugin, "apply").mockImplementation((...args) => {
+      appliedConfigs.push(args[1]);
+      originalApply(args[0], args[1]);
+    });
+    try {
+      applyTo(ctx, { experimentalHeadCli: true, allowRemoteEmbedding: true });
+
+      const names = ctx.toolsRegistered.map((tool) => tool.name).toSorted();
+      assert.deepEqual(names, [
+        "zg_callees",
+        "zg_callers",
+        "zg_definitions",
+        "zg_index",
+        "zg_search",
+        "zg_status",
+      ]);
+
+      const searchProps = toolOf(ctx, "zg_search").parameters["properties"] as Record<
+        string,
+        unknown
+      >;
+      assert.ok("revision" in searchProps);
+      const indexProps = toolOf(ctx, "zg_index").parameters["properties"] as Record<
+        string,
+        unknown
+      >;
+      assert.ok("imageScan" in indexProps);
+      assert.ok("imageEmbedding" in indexProps);
+      const definitionProps = toolOf(ctx, "zg_definitions").parameters["properties"] as Record<
+        string,
+        unknown
+      >;
+      assert.ok("preview" in definitionProps);
+
+      ctx.shell.runResults.push(okRun("SEARCH"));
+      await toolOf(ctx, "zg_search").execute(
+        { root, query: "foo", rg: true, revision: "HEAD~1" },
+        execOf(root),
+      );
+      assert.match(ctx.shell.resolveCalls.at(-1)?.command ?? "", /zg --rg --rev 'HEAD~1'/u);
+
+      ctx.shell.runResults.push(okRun("DEFINITION"));
+      await toolOf(ctx, "zg_definitions").execute(
+        { root, symbol: "foo", preview: "full" },
+        execOf(root),
+      );
+      assert.match(
+        ctx.shell.resolveCalls.at(-1)?.command ?? "",
+        /zg --find-definition --limit 20 --preview full/u,
+      );
+
+      ctx.shell.runResults.push(okRun("INDEX"));
+      await toolOf(ctx, "zg_index").execute(
+        {
+          root,
+          confirm: true,
+          imageScan: "auto",
+          imageEmbedding: "qwen/qwen3-vl-embedding",
+        },
+        execOf(root),
+      );
+      assert.match(ctx.shell.resolveCalls.at(-1)?.command ?? "", /--image=auto/u);
+      assert.match(
+        ctx.shell.resolveCalls.at(-1)?.command ?? "",
+        /--embedding 'image=qwen\/qwen3-vl-embedding' --allow-remote/u,
+      );
+
+      const disabled = makeCtx();
+      applyTo(disabled);
+      await assert.rejects(
+        toolOf(disabled, "zg_search").execute(
+          { root, query: "foo", rg: true, revision: "HEAD~1" },
+          execOf(root),
+        ),
+        /实验性 HEAD 命令面未启用/u,
+      );
+      await assert.rejects(
+        toolOf(disabled, "zg_index").execute(
+          { root, confirm: true, imageScan: "auto" },
+          execOf(root),
+        ),
+        /实验性 HEAD 命令面未启用/u,
+      );
+      await toolOf(disabled, "zg_index").execute(
+        { root, confirm: true, imageEmbedding: "   " },
+        execOf(root),
+      );
+      assert.match(
+        disabled.shell.resolveCalls.at(-1)?.command ?? "",
+        /^(?!.*--embedding 'image=)/u,
+      );
+
+      appliedConfigs[0]!.experimentalHeadCli = false;
+      await assert.rejects(
+        toolOf(ctx, "zg_definitions").execute(
+          { root, symbol: "foo", preview: "full" },
+          execOf(root),
+        ),
+        /实验性 HEAD 命令面未启用/u,
+      );
+    } finally {
+      applySpy.mockRestore();
+    }
+  });
+
+  it("新版本的模型帮助被动态解析；探测失败时回落版本表且不抛出", async () => {
+    const helpText = "  local/qwen3-embedding-0.6b    1024";
+    const token = "server-token";
+    const helpModelsCommand = ZG_MODELS_HELP_COMMAND;
+    const headLocalReference = "local/embeddinggemma-2";
+    const knownVersionSource = "known-version-table";
+    const helpUnavailable = "help unavailable";
+
+    const createGate = (
+      shell: MockCtx["shell"],
+      probeToken: string | null = token,
+      hfEndpoint?: string,
+      experimentalHeadCli = false,
+    ): ReturnType<typeof createZgVersionGate> => {
+      const probeCtx = makeCtx();
+      probeCtx.shell = shell;
+      if (hfEndpoint !== undefined) {
+        probeCtx.settingsValue["hfEndpoint"] = hfEndpoint;
+      }
+      probeCtx.settingsValue["experimentalHeadCli"] = experimentalHeadCli;
+      // type-escape: 宿主 Context 由测试夹具按运行时契约复刻。
+      const host = probeCtx as unknown as Parameters<typeof createZgVersionGate>[0];
+      // type-escape: 配置字段在夹具中按装载期默认值展开，类型面只覆盖被测方法。
+      const config = liveConfigRefs(probeCtx) as unknown as Config;
+      return createZgVersionGate(host, config, () => probeToken ?? undefined);
+    };
+
+    const ctx = makeCtx();
+    ctx.shell.zgVersionResult = oldVersionRun("0.3.2");
+    ctx.shell.zgModelsHelpResult = okRun(helpText);
+    const gate = createGate(ctx.shell);
+
+    await gate.ensure(MESSAGES.zh);
+    assert.deepEqual(gate.version(), { major: 0, minor: 3, patch: 2 });
+
+    const firstCatalog = await gate.modelCatalog();
+    assert.equal(firstCatalog.source, "zg-help");
+    assert.deepEqual(
+      firstCatalog.local.map((entry) => entry.reference),
+      ["local/qwen3-embedding-0.6b"],
+    );
+    assert.equal(ctx.shell.versionProbeCalls[0]?.env?.["ZVEC_GREP_SERVER_TOKEN"], token);
+    assert.equal(ctx.shell.modelsHelpCalls.length, 1);
+
+    await gate.modelCatalog();
+    assert.equal(ctx.shell.modelsHelpCalls.length, 1, "TTL 内不应重复探测模型帮助");
+
+    const noTokenCtx = makeCtx();
+    noTokenCtx.shell.zgVersionResult = oldVersionRun("0.3.2");
+    noTokenCtx.shell.zgModelsHelpResult = okRun(helpText);
+    await createGate(noTokenCtx.shell, null, "").modelCatalog();
+    assert.equal(noTokenCtx.shell.modelsHelpCalls[0]?.env?.["ZVEC_GREP_SERVER_TOKEN"], undefined);
+
+    await Promise.all(
+      (["nonzero", "throw"] as const).map(async (failure) => {
+        const failureCtx = makeCtx();
+        failureCtx.shell.zgVersionResult = oldVersionRun("0.3.2");
+        if (failure === "nonzero") {
+          const helpFailure = okRun("");
+          helpFailure.exitCode = 1;
+          helpFailure.stderr.text = helpUnavailable;
+          failureCtx.shell.zgModelsHelpResult = helpFailure;
+        } else {
+          const originalExecute = failureCtx.shell.execute.bind(failureCtx.shell);
+          vi.spyOn(failureCtx.shell, "execute").mockImplementation(async (spec) => {
+            const command =
+              typeof spec === "object" && spec !== null && "command" in spec
+                ? String(spec.command)
+                : "";
+            if (command === helpModelsCommand) {
+              throw new Error(helpUnavailable);
+            }
+            return originalExecute(spec);
+          });
+        }
+
+        const failureGate = createGate(failureCtx.shell);
+        const catalog = await failureGate.modelCatalog();
+        assert.equal(catalog.helpParsed, false);
+        assert.equal(catalog.source, knownVersionSource);
+        assert.equal(catalog.customHttpModels, true);
+      }),
+    );
+
+    const headInHelpCtx = makeCtx();
+    headInHelpCtx.shell.zgVersionResult = oldVersionRun("0.3.1");
+    headInHelpCtx.shell.zgModelsHelpResult = okRun(
+      [
+        "  MODEL                               RUNTIME  DIMS",
+        "  local/embeddinggemma-2              local     768",
+      ].join("\n"),
+    );
+    const headInHelp = await createGate(headInHelpCtx.shell).modelCatalog();
+    assert.equal(headInHelp.source, "zg-help");
+    assert.equal(
+      headInHelp.local.some((entry) => entry.reference === headLocalReference),
+      true,
+    );
+    assert.equal(embeddingReferenceAllowed(headLocalReference, headInHelp, false), true);
+
+    const withoutHeadCtx = makeCtx();
+    withoutHeadCtx.shell.zgVersionResult = oldVersionRun("0.3.1");
+    withoutHeadCtx.shell.zgModelsHelpResult = okRun(
+      "  local/qwen3-embedding-0.6b          local    1024",
+    );
+    const withoutHead = await createGate(withoutHeadCtx.shell).modelCatalog();
+    assert.equal(withoutHead.source, "zg-help");
+    assert.equal(withoutHead.local.length, 1);
+    assert.equal(
+      withoutHead.local.some((entry) => entry.reference === headLocalReference),
+      false,
+    );
+
+    const baselineFailureCtx = makeCtx();
+    baselineFailureCtx.shell.zgVersionResult = oldVersionRun("0.3.1");
+    const baselineHelpFailure = okRun("");
+    baselineHelpFailure.exitCode = 1;
+    baselineFailureCtx.shell.zgModelsHelpResult = baselineHelpFailure;
+    const baselineFailureGate = createGate(baselineFailureCtx.shell);
+    const baselineFirst = await baselineFailureGate.modelCatalog();
+    const baselineSecond = await baselineFailureGate.modelCatalog();
+    assert.equal(baselineFirst.source, knownVersionSource);
+    assert.equal(baselineSecond.source, knownVersionSource);
+    assert.equal(baselineFirst.local.length, 12);
+    assert.equal(baselineFirst.remote.length, 3);
+    assert.equal(baselineFirst.customHttpModels, false);
+    assert.equal(
+      baselineFailureCtx.shell.modelsHelpCalls.length,
+      1,
+      "TTL 内的探测失败结果不能被反复重试",
+    );
+
+    const experimentalFailureCtx = makeCtx();
+    experimentalFailureCtx.shell.zgVersionResult = oldVersionRun("0.3.1");
+    const experimentalHelpFailure = okRun("");
+    experimentalHelpFailure.exitCode = 1;
+    experimentalFailureCtx.shell.zgModelsHelpResult = experimentalHelpFailure;
+    const experimentalFailure = await createGate(
+      experimentalFailureCtx.shell,
+      token,
+      undefined,
+      true,
+    ).modelCatalog();
+    assert.equal(experimentalFailure.source, "experimental-override");
+    assert.equal(experimentalFailure.customHttpModels, true);
+    assert.equal(
+      experimentalFailure.local.some((entry) => entry.reference === headLocalReference),
+      true,
+    );
+    assert.equal(embeddingReferenceAllowed("http/private", experimentalFailure, true), true);
   });
 
   it("五个工具都声明调用态卡片：标题取参数、类别各自对路", () => {
@@ -2084,6 +2356,43 @@ describe("zg_index / zg_status 执行", () => {
     assert.equal(ctx.shell.resolveCalls[1]?.workdir, root);
   });
 
+  it("zg_status 把实际重建信号和 indexVersion 注记追加到原始报告", async () => {
+    const ctx = makeCtx();
+    applyTo(ctx);
+    const rebuildReport = ["Workspace: /ws", "Coverage Unavailable (rebuild required)"].join("\n");
+    const mismatchReport =
+      "Error[ZG.ENGINE.INDEX_INCOMPATIBLE]: unsupported index version 2; expected 3";
+    const jsonRebuildReport = JSON.stringify({
+      indexVersion: 3,
+      indexStatus: "rebuild_required",
+    });
+    ctx.shell.runResults.push(
+      okRun(rebuildReport),
+      okRun(mismatchReport),
+      okRun(jsonRebuildReport),
+    );
+
+    const first = (await toolOf(ctx, "zg_status").execute({ root }, execOf(root))) as {
+      text: string;
+    };
+    assert.ok(first.text.includes(rebuildReport), first.text);
+    assert.ok(first.text.includes("索引需要重建"), first.text);
+    assert.ok(first.text.includes("rebuild=true"), first.text);
+
+    const second = (await toolOf(ctx, "zg_status").execute({ root }, execOf(root))) as {
+      text: string;
+    };
+    assert.ok(second.text.includes(mismatchReport), second.text);
+    assert.ok(second.text.includes("实际 indexVersion=2"), second.text);
+    assert.ok(second.text.includes("当前 zg 期望 3"), second.text);
+
+    const third = (await toolOf(ctx, "zg_status").execute({ root }, execOf(root))) as {
+      text: string;
+    };
+    assert.ok(third.text.includes("indexVersion=3"), third.text);
+    assert.ok(third.text.includes("索引需要重建"), third.text);
+  });
+
   it("zg_status 把会话解析出的 sandboxPolicy 交给 shell，而不是无会话默认", async () => {
     const ctx = makeCtx();
     applyTo(ctx);
@@ -2190,8 +2499,8 @@ describe("zg_index / zg_status 执行", () => {
       /symbol 必填/u,
     );
     await assert.rejects(
-      () => toolOf(ctx, "zg_callers").execute({ root, symbol: "x".repeat(257) }, execOf(root)),
-      /symbol 超过 256 字符上限/u,
+      () => toolOf(ctx, "zg_callers").execute({ root, symbol: "x".repeat(1025) }, execOf(root)),
+      /symbol 超过 1024 字符上限/u,
     );
     assert.equal(ctx.shell.resolveCalls.length, 2, "拒绝发生在命令构造前");
   });
@@ -2414,7 +2723,7 @@ describe("zg_status 就绪判定", () => {
     // 未就绪报告夹具：0.3.0 的 Coverage/Embedding/FTS 布局（旧版的 `Next …` 行已随
     // Rust 重写移除）；stderr 是「Error: Workspace index is not ready (state: undecided)」。
     const notReady = okRun(
-      `${UNCONFIGURED_REPORT}\n\n  Embedding   Not configured\n  FTS         Not configured`,
+      `${UNCONFIGURED_REPORT}\n\n  Embedding   Not configured\n  FTS         Not configured\nCoverage: Unavailable (rebuild required)`,
     );
     notReady.exitCode = 1;
     notReady.stderr.text = NOT_READY_STDERR;
@@ -2428,6 +2737,24 @@ describe("zg_status 就绪判定", () => {
     assert.ok(out.text.includes("未就绪"), "要明说未就绪");
     assert.ok(out.text.includes("这不是执行失败"), "要区分「未就绪」与「执行失败」");
     assert.ok(out.text.includes("is not ready"), "要把 zg 的原始判据一并交回");
+    assert.ok(out.text.includes("索引需要重建"), "未就绪报告里的明确重建信号也要追加说明");
+  });
+
+  it("未就绪报告没有重建信号：只追加未就绪注脚，不追加索引重建说明", async () => {
+    const ctx = makeCtx();
+    applyTo(ctx);
+    const root = ws("ready");
+    const notReady = okRun(UNCONFIGURED_REPORT);
+    notReady.exitCode = 1;
+    notReady.stderr.text = NOT_READY_STDERR;
+    ctx.shell.runResults.push(notReady);
+    const out = (await toolOf(ctx, "zg_status").execute(
+      { root, checkReady: true },
+      execOf(root),
+    )) as { text: string };
+    assert.ok(out.text.startsWith(UNCONFIGURED_REPORT), "报告必须交回");
+    assert.ok(out.text.includes("未就绪"), "要明说未就绪");
+    assert.ok(!out.text.includes("索引需要重建"), "没有重建信号就不追加重建说明");
   });
 
   it("clientMode=direct：状态报告不带守护进程注文（server 能力对该部署不存在）", async () => {
@@ -4097,17 +4424,23 @@ describe("search-first 门禁", () => {
     );
   });
 
-  it("0.3.2 + v2 残留索引：pre-execute 先探测版本，首次 grep 门禁放行", async () => {
-    const root = tempDir("zvec-grep-gate-v2-032-");
+  it("v2 清单触发 search-first 门禁；实际重建状态由 zg status/错误文案处理", async () => {
+    const root = tempDir("zvec-grep-gate-v2-current-");
     makeIndexed(root);
     const localCtx = makeCtx();
     localCtx.shell.zgVersionResult = oldVersionRun("0.3.2");
     applyTo(localCtx);
     const exec = askExec("bash", undefined, root, { command: "grep foo" });
-    const { allow } = await preExecuteOf(localCtx, exec);
-    assert.equal(allow, true);
+    const decision = await preExecuteOf(localCtx, exec);
+    // pre-execute 只负责版本预热与显式 root 确认；search-first 拦截由独立 tool/命令 guard
+    // （guardOf）判定，两者不是同一条返回链。
+    assert.equal(decision.allow, true);
     assert.equal(localCtx.shell.versionProbeCalls.length, 1, "pre-execute 应预热版本");
-    assert.equal(guardOf(localCtx)(exec), undefined, "0.3.2 下 v2 残留索引不应拦住首次 grep");
+    assert.notEqual(
+      guardOf(localCtx)(exec),
+      undefined,
+      "v2 清单是受支持索引，首次 grep 仍应先走 zg_search",
+    );
 
     const newer = tempDir("zvec-grep-gate-v3-032-");
     mkdirSync(path.join(newer, ZG_INDEX_DIR), { recursive: true });
@@ -4231,7 +4564,7 @@ describe("0.1.7 隐式注册验收", () => {
     assert.deepEqual(form.toSorted(), EDITABLE, "投影字段集与设置卡预期可编辑项不一致");
   });
 
-  it("schema 字段全集 = 投影可编辑七项 + 十一项非 volatile 部署值（W4）", () => {
+  it("schema 字段全集 = 投影可编辑七项 + 十二项非 volatile 部署值（W4）", () => {
     // 部署值（超时三项 + stdout 上限 + 传输模式 + 重建等待 + 远程 embedding 三件）
     // 不该标 volatile：标了会挤上设置卡——尤其远程 embedding 那三项，一个是「允许把
     // 工作区内容送出本机」的安全闸、一个是端点、一个是凭据的环境变量名，都不该由
@@ -4240,6 +4573,7 @@ describe("0.1.7 隐式注册验收", () => {
       Object.keys(configDict()).toSorted(),
       [
         ...EDITABLE,
+        "experimentalHeadCli",
         "searchTimeoutMs",
         "statusTimeoutMs",
         "indexTimeoutMs",
@@ -4817,7 +5151,7 @@ describe("索引探测的清单校验", () => {
     // 判「无索引」；更高的整数不再判无索引：插件只按 manifest 判「这棵树有没有索引」，
     // 能否读它由安装的那枚 zg 决定（版本门已保证 zg >= 0.3.0）。
     // 根路径一律写成本目录，确保命中的判据只有版本这一条。
-    for (const version of [1, 0, "2", null, undefined]) {
+    for (const version of [-1, 0, 1, 1.5, "2", null, undefined]) {
       const dir = bareWs(`ver${String(version)}`);
       const body: Record<string, unknown> = {
         sourceRoot: { recordedPath: dir, recordedUsername: "tester" },

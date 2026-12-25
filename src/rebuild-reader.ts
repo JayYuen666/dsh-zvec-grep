@@ -21,7 +21,12 @@ import type {
   RemoteResult,
   TypertCodec,
 } from "@deepseek-ai/dsh-typert-protocol";
-import { isRecord, parseOrThrow, remoteMounterOf } from "@jayyuen66/dsh-plugin-shared/client";
+import {
+  isRecord,
+  parseOrThrow,
+  remoteMounterOf,
+  remoteServiceKey,
+} from "@jayyuen66/dsh-plugin-shared/client";
 import type { RemoteHost } from "@jayyuen66/dsh-plugin-shared/client";
 import { z } from "zod";
 
@@ -40,9 +45,10 @@ import { REBUILD_REMOTE_NAMESPACE } from "../lib/rebuild-shape.ts";
 
 const REBUILD_NAMESPACE = REBUILD_REMOTE_NAMESPACE;
 
-/** 网关给命名空间注册的**服务键**：`remote.<namespace>`。它在 `$mount` 完成之后才存在，
- *  所以只能在挂载后按这个键去读，而不是提前 inject。 */
-const REBUILD_SERVICE_KEY = `remote.${REBUILD_NAMESPACE}`;
+/** 网关给命名空间注册的**服务键**：`remoteServiceKey(namespace)` 产出的 `remote:<namespace>`。
+ *  它在 `$mount` 完成之后才存在，所以只能在挂载后按这个键去读，而不是提前 inject。
+ *  键形由 shared 统一产出，避免各仓点号模板与网关实现漂移（测试仍钉字面量）。 */
+const REBUILD_SERVICE_KEY = remoteServiceKey(REBUILD_NAMESPACE);
 
 /** 卡片所在 bundle 的包名（`$mount` 的 `package` 位与槽位键同源，见 client-entry.ts 的 BUNDLE_PKG）。 */
 const PACKAGE_NAME = "@jayyuen66/dsh-zvec-grep";
@@ -130,7 +136,7 @@ export const REBUILD_DESCRIPTORS: readonly InvocationDescriptor[] = [
 export interface RebuildReaderMessages {
   /** `remote` 服务缺席（可选服务未装）。 */
   readonly remoteMissing: () => string;
-  /** 挂载后读不到命名空间服务键：入参是 `remote.<namespace>`。 */
+  /** 挂载后读不到命名空间服务键：入参是 `remote:<namespace>`（由 remoteServiceKey 生成）。 */
   readonly namespaceMissing: (serviceKey: string) => string;
 }
 

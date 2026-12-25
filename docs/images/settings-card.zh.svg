@@ -30,7 +30,7 @@
   </g>
   <text x="56" y="45" font-size="13" font-weight="700" fill="url(#dsh-zg-settings-accent)">DSH 插件 · 设置卡</text>
   <text x="56" y="84" font-size="33" font-weight="700">七个字段，三道检索门</text>
-  <text x="56" y="116" font-size="15" fill="#94a0b6" fill-opacity=".85">卡是说明；部署的十一项在卡外，改 config: 后重启。</text>
+  <text x="56" y="116" font-size="15" fill="#94a0b6" fill-opacity=".85">卡是说明；部署的十二项在卡外，改 config: 后重启。</text>
   <circle cx="946" cy="62" r="3.5" fill="#2dd4bf"/><text x="958" y="66.5" font-size="13" font-weight="700" fill="#2dd4bf">7 字段 · 现读</text>
   <g font-size="18" font-weight="700"><text x="124" y="182">卡上七项</text><text x="840" y="182">怎么读</text></g>
   <g text-anchor="middle" font-size="12" font-weight="700" fill="#2dd4bf">
@@ -59,8 +59,8 @@
   <text x="796" y="340" fill="#d6deec" fill-opacity=".82">检索使用索引记录的模型；<tspan x="796" y="361">默认 embedding 改了要重建。</tspan></text>
   <text x="796" y="404" font-size="16" font-weight="700">Rebuild 是动作</text>
   <text x="796" y="427" fill="#d6deec" fill-opacity=".82">不是偏好；候选 root 来自<tspan x="796" y="448">daemon 白名单，同根锁串行。</tspan></text>
-  <text x="796" y="491" font-size="16" font-weight="700">卡外十一项</text>
-  <text x="796" y="514" fill="#d6deec" fill-opacity=".82">时间、缓冲、传输端点、远程 embedding<tspan x="796" y="535">与 root 审批都在 config: 里，改完重启。</tspan></text>
+  <text x="796" y="491" font-size="16" font-weight="700">卡外十二项</text>
+  <text x="796" y="514" fill="#d6deec" fill-opacity=".82">时间、缓冲、传输端点、远程 embedding<tspan x="796" y="533">root 审批、实验 HEAD 都在 config: 里，</tspan><tspan x="796" y="552">改完重启。</tspan></text>
   <path d="M797 568V605" fill="none" stroke="#2dd4bf" stroke-opacity=".55" stroke-width="2" stroke-linecap="round"/>
   <text x="808" y="581" fill="#94a0b6" fill-opacity=".85">七个字段只改检索手感；<tspan x="808" y="601">部署边界在下一张图。</tspan></text>
   <text x="590" y="675" text-anchor="middle" font-size="13" fill="#94a0b6" fill-opacity=".85">设置值下一次调用现读；Rebuild 不是设置项，换 embedding 后必须重建。</text>

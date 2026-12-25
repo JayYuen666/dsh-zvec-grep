@@ -24,8 +24,11 @@ import type { Context } from "@deepseek-ai/cordis";
 import type { BuiltInLocaleId } from "@deepseek-ai/dsh-client-locale/client";
 import type { LocaleDictOf } from "@deepseek-ai/dsh-client-ui-slots/client";
 import type { SlotRegistry } from "@deepseek-ai/dsh-client-ui-renderer/client";
-import { LOCAL_EMBEDDINGS, REMOTE_EMBEDDING_CATALOG } from "../lib/embedding-catalog.ts";
-import type { LocalEmbeddingBackend } from "../lib/embedding-catalog.ts";
+import { RELEASED_BASELINE_EMBEDDING_CATALOG } from "../lib/embedding-catalog.ts";
+import type {
+  EmbeddingCatalogResolution,
+  LocalEmbeddingBackend,
+} from "../lib/embedding-catalog.ts";
 
 import {
   BUDGET_MAX,
@@ -171,6 +174,11 @@ interface CardDeps {
   roots: string[];
   /** 守护进程就绪态（同样来自引导端点；undefined = 这一档未知，不显示）。 */
   serverReady: boolean | undefined;
+  /**
+   * 宿主按实际 `zg --help models`/版本/实验开关解析的模型目录；缺省（旧宿主或探测失败）
+   * 时回落到 0.3.1 基线，避免把 HEAD-only 模型暴露给旧 CLI。
+   */
+  embeddingCatalog?: EmbeddingCatalogResolution | undefined;
   root: string;
   rebuild: RebuildState;
   dirty: boolean;
@@ -208,12 +216,19 @@ function rebuildHintText(t: Translate, embedding: string, hasRoots: boolean): st
 }
 
 /** embedding 候选的显示文本与分组（供共享 SelectField 的 options）：本地按后端三组 + 远程一组。
+ * 候选集合来自宿主按当前 zg 实际能力解析的目录；缺省回落 0.3.1 基线，HEAD-only 的
+ * flash/embeddinggemma-2 不会出现在旧 CLI 的卡片里。
  * 当前已保存的默认值若形如 `http/<名称>`（自定义远程模型，不在内置清单里），补一条候选把它
- * 显示出来——卡片本身不提供新增自定义模型的入口，定义住在 zg 全局 config.json。 */
-function embeddingOptions(t: Translate, current: string): SelectOption[] {
+ * 显示出来——卡片本身不提供新增自定义模型的入口，定义住在 zg 全局 config.json；能否真正
+ * 索引由 host 侧远程授权、实验开关与 zg 校验决定，这里只避免已保存值在下拉里消失。 */
+function embeddingOptions(
+  t: Translate,
+  current: string,
+  catalog: EmbeddingCatalogResolution = RELEASED_BASELINE_EMBEDDING_CATALOG,
+): SelectOption[] {
   const options: SelectOption[] = [];
   for (const backend of BACKENDS) {
-    for (const entry of LOCAL_EMBEDDINGS) {
+    for (const entry of catalog.local) {
       if (entry.backend === backend) {
         options.push({
           value: entry.reference,
@@ -223,10 +238,10 @@ function embeddingOptions(t: Translate, current: string): SelectOption[] {
       }
     }
   }
-  // 远程组（0.3.0 新增的 qwen 三枚）：与本地组并列渲染，组标题自带「内容出本机」的
+  // 远程组（0.3.0 新增的 qwen 模型）：与本地组并列渲染，组标题自带「内容出本机」的
   // 前提说明——能不能真正选中由 host 侧部署配置（allowRemoteEmbedding）把守，卡片不复制
   // 那道判据，只把后果讲清楚。
-  for (const entry of REMOTE_EMBEDDING_CATALOG) {
+  for (const entry of catalog.remote) {
     options.push({
       value: entry.reference,
       label: modelOptionText(t, entry.reference, entry.dimension),
@@ -278,7 +293,7 @@ function buildModelSection(deps: CardDeps): ReactNode {
     ...splitHint(t("embeddingHint")),
     field: "defaultEmbedding",
     value: fields.embedding,
-    options: embeddingOptions(t, fields.embedding),
+    options: embeddingOptions(t, fields.embedding, deps.embeddingCatalog),
     disabled: !editable,
     onChange: (next: string): void => {
       setField("defaultEmbedding", next);
@@ -531,6 +546,8 @@ interface RebuildAccess {
    * 而不是说成「未就绪」——把「不知道」讲成「没有」正是本包一直在避免的那类谎称。
    */
   serverReady: boolean | undefined;
+  /** 宿主解析的模型目录；缺省回落卡片内置基线。 */
+  embeddingCatalog?: EmbeddingCatalogResolution | undefined;
 }
 
 const NO_ACCESS: RebuildAccess = { roots: [], serverReady: undefined };
@@ -541,6 +558,7 @@ interface RebuildView {
   roots: string[];
   /** 守护进程就绪态（undefined = 读取接口没交出这一档，见 RebuildAccess.serverReady）。 */
   serverReady: boolean | undefined;
+  embeddingCatalog?: EmbeddingCatalogResolution | undefined;
   state: RebuildState;
   setRoot: (value: string) => void;
   /** 点击「重建」：async 状态机，调用方 fire-and-forget（面板自己推进 phase）。 */
@@ -602,6 +620,7 @@ function useRebuild(t: Translate, reader: RebuildReader | undefined): RebuildVie
     const view: RebuildAccess = {
       roots: [...next.roots],
       serverReady: next.serverReady,
+      embeddingCatalog: next.embeddingCatalog,
     };
     setAccess(view);
     return view;
@@ -693,6 +712,7 @@ function useRebuild(t: Translate, reader: RebuildReader | undefined): RebuildVie
     root,
     roots: access.roots,
     serverReady: access.serverReady,
+    embeddingCatalog: access.embeddingCatalog,
     state: rebuild,
     setRoot,
     start,
@@ -785,6 +805,7 @@ function ZgCard(props: CardSlotProps): ReactNode {
     editable: writable && !busy,
     roots: rebuildView.roots,
     serverReady: rebuildView.serverReady,
+    embeddingCatalog: rebuildView.embeddingCatalog,
     root: rebuildView.root,
     rebuild: rebuildView.state,
     dirty,

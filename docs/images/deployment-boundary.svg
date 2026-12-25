@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" id="dsh-zg-boundary" width="1180" height="720" viewBox="0 0 1180 720" preserveAspectRatio="xMidYMid meet" role="img" aria-labelledby="dsh-zg-boundary-title" aria-describedby="dsh-zg-boundary-desc" xml:lang="en" font-family="Inter,system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-size="12">
-  <title id="dsh-zg-boundary-title">DSH plugin · Deployment boundary: eleven off-card values, three external prerequisites</title>
-  <desc id="dsh-zg-boundary-desc">The eleven zvec-grep deployment values cover time and buffers, process and endpoint, remote embedding and root approval. They are set only in the plugin row's config: block and need a restart. The zg CLI 0.3.1 or newer and a daemon are external prerequisites.</desc>
+  <title id="dsh-zg-boundary-title">DSH plugin · Deployment boundary: twelve off-card values, three external prerequisites</title>
+  <desc id="dsh-zg-boundary-desc">The twelve zvec-grep deployment values cover time and buffers, process and endpoint, remote embedding, root approval and the experimental HEAD switch. They are set only in the plugin row's config: block and need a restart. The zg CLI 0.3.1 or newer and a daemon are external prerequisites.</desc>
   <defs>
     <linearGradient id="dsh-zg-boundary-bg" x2="100%" y2="100%"><stop offset="0" stop-color="#0a1414"/><stop offset="1" stop-color="#080f10"/></linearGradient>
     <linearGradient id="dsh-zg-boundary-accent"><stop offset="0" stop-color="#2dd4bf"/><stop offset="1" stop-color="#60a5fa"/></linearGradient>
@@ -20,9 +20,9 @@
   </style>
   <rect width="1180" height="720" fill="url(#dsh-zg-boundary-bg) #080f10"/><rect width="1180" height="720" fill="url(#dsh-zg-boundary-glow-a)"/><rect width="1180" height="720" fill="url(#dsh-zg-boundary-glow-b)"/><rect width="1180" height="720" fill="url(#dsh-zg-boundary-grid)"/><rect width="1180" height="3" fill="url(#dsh-zg-boundary-stripe)" opacity=".9"/>
   <text x="45" y="48" font-size="13" font-weight="700" fill="url(#dsh-zg-boundary-accent) #2dd4bf">DSH PLUGIN · DEPLOYMENT BOUNDARY</text>
-  <rect x="894" y="27" width="184" height="32" rx="16" class="chip"/><circle cx="919" cy="43" r="3.5" fill="#2dd4bf"/><text x="931" y="47.5" font-size="13" class="teal">11 off-card · restart</text>
+  <rect x="894" y="27" width="184" height="32" rx="16" class="chip"/><circle cx="919" cy="43" r="3.5" fill="#2dd4bf"/><text x="931" y="47.5" font-size="13" class="teal">12 off-card · restart</text>
   <rect x="1093" y="22" width="42" height="42" rx="12" class="tile"/><path class="icon" aria-hidden="true" transform="translate(1102 31)" d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>
-  <text x="45" y="89" font-size="32" class="strong">Eleven off-card values, three external prerequisites</text>
+  <text x="45" y="89" font-size="32" class="strong">Twelve off-card values, three external prerequisites</text>
   <text x="45" y="121" font-size="15" class="muted">The only place to change them is this plugin's config: block; restart to apply.</text>
   <g transform="translate(45 146)">
     <rect width="352" height="445" rx="14" class="panel"/><path d="M16 55H336M16 362H336" class="rule"/>
@@ -49,14 +49,15 @@
     <text x="16" y="203" class="muted">A user-started daemon is only probed; <tspan x="16" y="220">the plugin never stops it.</tspan></text>
   </g>
   <g transform="translate(783 146)">
-    <rect width="352" height="445" rx="14" class="panel"/><path d="M16 55H336M16 313H336" class="rule"/>
-    <rect x="16" y="14" width="30" height="30" rx="9" class="tile"/><g transform="translate(22 20) scale(.75)" class="icon" aria-hidden="true"><path d="M15.5 7.5l3 3L22 7l-3-3M11.5 12.5l4-4"/><circle cx="8" cy="16" r="5"/></g><text x="58" y="35" font-size="16" class="strong">Remote &amp; approval</text><rect x="252" y="16" width="84" height="26" rx="13" class="chip"/><text x="294" y="33.5" text-anchor="middle" class="teal">4 values</text>
-    <text x="16" y="81" font-size="13" class="mono strong">allowRemoteEmbedding</text><text x="336" y="81" text-anchor="end" class="teal">false</text><text x="16" y="101" class="copy">Off by default; <tspan x="16" y="118">only the three packaged qwen models</tspan></text>
-    <text x="16" y="138" font-size="13" class="mono strong">remoteEmbeddingEndpoint</text><text x="336" y="138" text-anchor="end" class="teal">empty</text><text x="16" y="158" class="copy">Passed to zg as ZVEC_GREP_ENDPOINT when set</text>
-    <text x="16" y="195" font-size="13" class="mono strong">remoteEmbeddingApiKeyFrom</text><text x="336" y="195" text-anchor="end" class="teal">empty</text><text x="16" y="215" class="copy">Stores the env var name, never the secret</text>
-    <text x="16" y="252" font-size="13" class="mono strong">requireApprovalForExplicitRoot</text><text x="336" y="252" text-anchor="end" class="teal">false</text><text x="16" y="272" class="copy">One official ask for an explicit root; <tspan x="16" y="289">adds a pass only</tspan></text>
-    <text x="16" y="341" class="muted">The credential is forwarded in the child env; <tspan x="16" y="359">argv never sees endpoint or secret.</tspan> <tspan x="16" y="389">Approval never widens the root check;</tspan> <tspan x="16" y="407">the never preset and subagents deny.</tspan></text>
+    <rect width="352" height="445" rx="14" class="panel"/><path d="M16 55H336M16 318H336" class="rule"/>
+    <rect x="16" y="14" width="30" height="30" rx="9" class="tile"/><g transform="translate(22 20) scale(.75)" class="icon" aria-hidden="true"><path d="M15.5 7.5l3 3L22 7l-3-3M11.5 12.5l4-4"/><circle cx="8" cy="16" r="5"/></g><text x="58" y="35" font-size="16" class="strong">Remote &amp; HEAD</text><rect x="252" y="16" width="84" height="26" rx="13" class="chip"/><text x="294" y="33.5" text-anchor="middle" class="teal">5 values</text>
+    <text x="16" y="76" font-size="13" class="mono strong">allowRemoteEmbedding</text><text x="336" y="76" text-anchor="end" class="teal">false</text><text x="16" y="93" class="copy">Off by default; <tspan x="16" y="110">only the three packaged qwen models</tspan></text>
+    <text x="16" y="136" font-size="13" class="mono strong">remoteEmbeddingEndpoint</text><text x="336" y="136" text-anchor="end" class="teal">empty</text><text x="16" y="153" class="copy">Passed to zg as ZVEC_GREP_ENDPOINT when set</text>
+    <text x="16" y="176" font-size="13" class="mono strong">remoteEmbeddingApiKeyFrom</text><text x="336" y="176" text-anchor="end" class="teal">empty</text><text x="16" y="193" class="copy">Stores the env var name, never the secret</text>
+    <text x="16" y="220" font-size="13" class="mono strong">requireApprovalForExplicitRoot</text><text x="336" y="220" text-anchor="end" class="teal">false</text><text x="16" y="237" class="copy">One official ask for an explicit root; <tspan x="16" y="254">adds a pass only</tspan></text>
+    <text x="16" y="297" class="copy">Off; unlocks unreleased HEAD CLI surfaces<tspan x="16" y="314">and capability-gated HTTP model refs.</tspan></text>
+    <text x="16" y="340" class="muted">The credential is forwarded in the child env; <tspan x="16" y="358">argv never sees endpoint or secret.</tspan> <tspan x="16" y="386">Approval never widens the root check;</tspan> <tspan x="16" y="404">the never preset and subagents deny.</tspan></text>
   </g>
   <rect x="45" y="607" width="1090" height="52" rx="14" class="panel"/><text x="61" y="628" font-size="13" class="copy">Priority: card runtime value &gt; row config: &gt; schema default; <tspan x="61" y="646">deployment-only values have no card layer, row config: &gt; schema default.</tspan></text>
-  <text x="590" y="692" text-anchor="middle" font-size="13" class="muted">None of the eleven is on the card; restart after a change. Remote embedding is off by default; root approval only adds a confirmation.</text>
+  <text x="590" y="692" text-anchor="middle" font-size="13" class="muted">None of the twelve is on the card; restart after a change. Remote embedding is off by default; root approval only adds a confirmation; experimentalHeadCli unlocks HEAD only.</text>
 </svg>

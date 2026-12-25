@@ -13,8 +13,6 @@ import { runtimePlatform, stripTrailingSeparators } from "./platform.ts";
 import type { PathPlatform } from "./platform.ts";
 import { INDEX_DIR_NAME, WORKSPACE_MANIFEST_FILE } from "./routing.ts";
 import { normalizeRoot } from "./search-predicates.ts";
-import { minimumIndexVersion } from "./zg-version.ts";
-import type { ZgVersion } from "./zg-version.ts";
 
 /** win32 比较键：剥扩展长度前缀、统一 `\`、去尾分隔符并转小写（NTFS 大小写不敏感）。 */
 function comparableWin32Path(root: string): string {
@@ -50,15 +48,16 @@ export function comparablePath(root: string, platform: string = process.platform
 }
 
 /**
- * 本包认得的最低索引版本（0.3.0/0.3.1 的 manifest 实测现量 2；上游未发布 HEAD 抬到 3）。
+ * 本包能识别的磁盘清单格式下限：0.3.0/0.3.1 实测为 `indexVersion: 2`。
  *
- * 判据是**下限**不是等号：插件不直接读索引，能不能读它由安装的那枚 zg 决定。0.3.2 起
- * 的新 zg 遇到 v2 清单直接判 rebuild required、不再可查，故最低版本按 zg 版本取
- * `minimumIndexVersion`（lib/zg-version.ts）：0.3.2+ 要求 3，更老或版本未知按 2
- * （fail-open）。这样 v2 残留索引不会让新 zg 下门禁误以为可查而锁住 grep/rg。
- * 低于下限的旧形状（含 0.2.x 的 `manifestVersion: 1`）仍判「无索引」。
+ * 这里只判「清单是不是本包认得的旧格式」，**不**按 zg 发布版本猜测更高的格式要求。
+ * 上游在未发布的 HEAD 已把当前格式抬到 3（`CURRENT_INDEX_VERSION`），但那段时间
+ * `zg --version` 仍是 0.3.1，版本号无法区分；新格式与旧索引是否需要重建，由 zg 自己的
+ * `zg --status` 重建状态和版本不匹配错误决定（见 lib/zg-status.ts），zg_index 的
+ * `rebuild=true` 是恢复入口。低于该下限的旧形状（含 0.2.x 的 `manifestVersion: 1`）
+ * 仍判「无索引」；更高版本整数不做上界断言，根路径覆盖且 zg 报告可用时照常放行。
  */
-const MINIMUM_INDEX_VERSION = 2;
+export const MINIMUM_MANIFEST_INDEX_VERSION = 2;
 
 const WIN32_ABSOLUTE = /^[A-Za-z]:[\\/]/u;
 
@@ -141,11 +140,13 @@ export function workspaceStorageDirOf(
  *   - 文件在，但内容不是一份清单（半截写入、被别的东西占了同名文件）——解析失败即不算。
  *   - 清单在，但索引的根路径不覆盖这个目录（例如指向另一个盘符/被改写过的路径）——此时
  *     在这个目录里检索会报「索引不可用」，而门禁却按「已建索引」拦着 grep/rg。
- *   - 清单的版本低于本包认的下限——0.3.0 的 manifest 用 `indexVersion`；0.2.x 的
- *     `manifestVersion: 1` 旧形状判成「无索引」。
+ *   - 清单的版本低于本包认的格式下限（2）——0.3.0 的 manifest 用 `indexVersion`；
+ *     0.2.x 的 `manifestVersion: 1` 旧形状判成「无索引」。更高的 `indexVersion`
+ *     （例如 HEAD 的 3）不在这里拒绝；它是否能被当前 zg 查询，以 zg status 的
+ *     `rebuild required` 或版本不匹配错误为准（lib/zg-status.ts）。
  *
- * 认的结构只有真正用到的两处：`indexVersion` 是不小于下限的整数（当前实测 2；更高版本
- * 由同一枚/更新的 zg 读写，插件不做上界断言），`sourceRoot.recordedPath` 非空。刻意不校验
+ * 认的结构只有真正用到的两处：`indexVersion` 是不小于下限的整数，
+ * `sourceRoot.recordedPath` 非空。刻意不校验
  * scan/embedding 等字段——那些变了索引照样能用，判成「无索引」反而是错的。
  *
  * 覆盖判据是「归一后相等」。实测 macOS 上 0.3.0 的 `recordedPath` 写的是**解析过**的路径
@@ -156,7 +157,7 @@ function manifestCoversRoot(
   manifestPath: string,
   dir: string,
   platform: PathPlatform,
-  minVersion: number = MINIMUM_INDEX_VERSION,
+  minVersion: number = MINIMUM_MANIFEST_INDEX_VERSION,
 ): boolean {
   let parsed: unknown;
   try {
@@ -195,7 +196,6 @@ function manifestCoversRoot(
 export function indexProbeOf(
   dir: string,
   platform: PathPlatform = "posix",
-  zgVersion?: ZgVersion,
   homeDir: string = homedir(),
 ): boolean {
   // path.join 是 OS 原生的：宿主传入的 dir 与当前进程同一平台，平台档位只影响后续
@@ -206,5 +206,5 @@ export function indexProbeOf(
   if (!existsSync(base) || !existsSync(manifestPath)) {
     return false;
   }
-  return manifestCoversRoot(manifestPath, dir, platform, minimumIndexVersion(zgVersion));
+  return manifestCoversRoot(manifestPath, dir, platform, MINIMUM_MANIFEST_INDEX_VERSION);
 }

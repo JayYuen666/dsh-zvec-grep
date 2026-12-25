@@ -2,6 +2,33 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The deviations below are deliberate: version headings carry no release date (publish times are recorded by the registry — `npm view <package> time`), and a release may add sections beyond the standard six, such as `Not changed, deliberately` and `Earlier`.
 
+## 0.2.1
+
+### Added
+
+- **符号名长度上限对齐 zg 0.3.1。** `MAX_SYMBOL_CHARS` 从 256 提高到 1024，并按 Unicode 码位计数；命令构造、工具参数说明、设置/错误文案与测试同步。
+- **按实际 zg 能力过滤 embedding 目录。** 宿主解析 `zg --help models`、已知版本能力表、实验开关与远程授权，设置卡和重建引导接口只返回当前 CLI 可确认的模型；`local/embeddinggemma-2`、`qwen/qwen3.7-text-embedding-flash` 等 HEAD-only 模型不会作为 0.3.1 的新候选直接暴露，`http/<名称>` 自定义模型也按版本能力或 `experimentalHeadCli` 放行。
+- **HEAD 命令面特性开关 `experimentalHeadCli`（默认关闭）。** 开启后才注册或暴露：`zg_search` 的 Git 修订 `revision`（`zg --rg --rev`，提交 `6db6e20c`）、`zg_definitions` 符号定义查询（`zg --find-definition`，提交 `c75e0c24`）、`zg_index` 的 `imageScan` 与 `imageEmbedding` 图片索引能力（`--image=auto|true|false` 与重复的 `--embedding image=<模型>`，提交 `ff78f881`、`18e6f1f1`）。默认关闭时工具 schema、工具数量与设置卡保持 0.3.1 形态；关闭状态下收到这些参数会得到明确的版本/开关提示。这些 HEAD 行为仅按上游源码与提交核对，**未在本机 zg 0.3.1 上完成运行时验证**。
+
+### Changed
+
+- **索引重建判断改为以 `zg status` 输出为准。** 删除按 `>=0.3.2` 预发布版本猜测 `indexVersion=3` 的阈值；磁盘清单只校验本包仍可识别的格式下限 `indexVersion>=2`。实时重建判定解析 `zg status` 的文本/JSON 字段（`indexVersion`、`index_version`、`rebuild required`、版本不匹配错误），`zg_status` 结果附带可执行的重建说明。旧版 `zg` 不支持的状态字段缺失时按“无法确认需要重建”处理，不用版本号替代实际状态。
+- **重建远程服务键迁移到 shared 统一实现。** `src/rebuild-reader.ts` 改用 `remoteServiceKey("zvecGrepRebuild")`，生成 `remote:zvecGrepRebuild`（冒号分隔）；旧的点号键 `remote.zvecGrepRebuild` 不再作为网关服务键。测试保留 `remote:zvecGrepRebuild` 字面量的独立契约断言。
+- **宿主依赖契约对齐。** 运行期值导入仅保留 `schemastery`、`@deepseek-ai/dsh-error`、`@deepseek-ai/dsh-atomic-write` 与 `@deepseek-ai/dsh-typert-protocol`；仅类型导入、测试专用或由 shared 传递提供的依赖不再重复声明。`fast-xml-parser` 仍由 shared 的 SVG 校验脚本使用，保留在 `devDependencies`。
+- **宿主线迁移。** `engines.dsh`、dsh 家族 peer/dev 范围与 cordis 投影对齐到 `^0.4.0-alpha.1`（dev 精确版本为 `0.4.0-alpha.1`）；`@jayyuen66/dsh-plugin-shared` 下限抬到 `^0.3.8`，包含新增的 `remoteServiceKey` 导出；shared 0.3.8 已发布，伞根 catalog 现为 `^0.3.8`。
+
+- **第三方依赖与 CI 工具链升级。** `fast-check` 5.0.0→5.0.1；根 catalog 工具链与 overrides 同步到 registry 最新；pnpm 版本升到 12.30.1，CI Node 矩阵覆盖 24.22.3 与 26.15.1，`engines.node` 对齐宿主支持范围 `^24.22.3 || >=26.13.1`（24.x 线为 24.22.3 及以上，或 26.13.1 及以上），workflow 的 `codeql-action` 锁版升到 v4.39.7。
+
+### Fixed
+
+- **修复 0.3.1 模型帮助探测不可达。** `zg --help models` 在 0.3.1 已存在，宿主现在对达到该基线的版本执行带 TTL 的探测；版本未知或更旧时仅在 `experimentalHeadCli` 开启时尝试。探测失败同样缓存，帮助解析要求数字维度列，避免把 `MODEL` 表头等误算成模型。
+- **收紧低层 embedding 默认目录。** 命令构造器未收到运行时解析目录时只使用 0.3.1 的 12 个本地与 3 个远程模型；HEAD-only 模型和 `http/<名称>` 不能再靠静态全表默认放行。已保存的 HTTP 引用仍可用于兼容展示，但执行前必须取得实际帮助、更新版本证据或显式实验授权，并继续满足远程授权。
+- **设置卡模型下拉跟随宿主实际能力。** 卡片通过重建引导接口获得解析后的本地/远程目录；旧宿主或目录探测失败时回落 0.3.1 基线。已经保存的 `http/<名称>` 兼容值仍显示，避免当前配置在下拉中消失，但不会成为新用户可选的未授权 HEAD 条目。
+
+### Docs
+
+- README 与中文 README、DETAIL、locale、测试期望同步：符号长度、动态模型目录、`status` 驱动的重建判断、`experimentalHeadCli` 的默认关闭语义与“未验证”范围、远程键和依赖边界。
+
 ## 0.2.0
 
 ### dsh 0.3.0-rc.3 宿主适配

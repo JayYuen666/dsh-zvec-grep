@@ -103,16 +103,3 @@ export function tooOldZgVersion(stdout: string): ZgVersion | undefined {
 export function isBelowMinimumZgVersion(version: ZgVersion): boolean {
   return !versionAtLeast(version, MINIMUM);
 }
-
-/**
- * 上游未发布 HEAD 把 `CURRENT_INDEX_VERSION` 从 2 抬到 3（manifest 多出 PDF provenance
- * 等字段），新 zg 遇到旧 v2 索引直接要求重建、不再可查。上游当时版本号仍是 0.3.1；
- * 这里按「下一个发布版本 ≥ 0.3.2」给阈值，版本未知时仍按下限 2（fail-open），
- * v3 清单在两种下限下都能通过（3 ≥ 2 且 3 ≥ 3）。
- */
-const INDEX_VERSION_3_SINCE: ZgVersion = { major: 0, minor: 3, patch: 2 };
-
-/** 当前 zg 版本下可查索引的最低 indexVersion：0.3.2+ 要求 3，更老或未知按 2。 */
-export function minimumIndexVersion(version?: ZgVersion): number {
-  return version !== undefined && versionAtLeast(version, INDEX_VERSION_3_SINCE) ? 3 : 2;
-}

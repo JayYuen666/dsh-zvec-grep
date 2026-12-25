@@ -24,17 +24,29 @@ export function pathFilterParameter(description: string): JsonSchemaNode {
   };
 }
 
-/** zg_callers / zg_callees 的参数表：symbol 必填（required 由 define() 与 schema 双声明）。 */
-export function relationshipToolParameters(registered: ZvecGrepMessages): ToolParameters {
+/** zg_callers / zg_callees 的参数表：symbol 必填（required 由 define() 与 schema 双声明）。
+ *  definitions=true 时额外加 HEAD 的 preview 枚举（zg --find-definition）。 */
+export function relationshipToolParameters(
+  registered: ZvecGrepMessages,
+  options: { readonly preview?: boolean } = {},
+): ToolParameters {
+  const properties: Record<string, JsonSchemaNode> = {
+    root: { type: "string", description: registered.rootRelationshipDescription },
+    symbol: { type: "string", description: registered.symbolDescription },
+    globs: pathFilterParameter(registered.globsDescription),
+    insensitiveGlobs: pathFilterParameter(registered.insensitiveGlobsDescription),
+    limit: { type: "integer", description: registered.relationshipLimitDescription },
+  };
+  if (options.preview === true) {
+    properties["preview"] = {
+      type: "string",
+      enum: ["short", "signatures", "full"],
+      description: registered.definitionPreviewDescription,
+    };
+  }
   return {
     type: "object",
-    properties: {
-      root: { type: "string", description: registered.rootRelationshipDescription },
-      symbol: { type: "string", description: registered.symbolDescription },
-      globs: pathFilterParameter(registered.globsDescription),
-      insensitiveGlobs: pathFilterParameter(registered.insensitiveGlobsDescription),
-      limit: { type: "integer", description: registered.relationshipLimitDescription },
-    },
+    properties,
     required: ["symbol"],
   };
 }

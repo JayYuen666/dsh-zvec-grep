@@ -39,8 +39,11 @@ export const MAX_FILTER_CHARS = 1024;
  * 同一道闸，免得同一份入参因传输不同而一收一拒。
  */
 export const MAX_TIME_CHARS = 128;
-/** 关系查询符号名上限：与上游 0.3.1 `RelationshipInput.symbol` 的 `maxLength` 一致。 */
-export const MAX_SYMBOL_CHARS = 256;
+/**
+ * 关系查询符号名上限：与 zg 0.3.1 `RelationshipOptions::validate` 的
+ * `MAX_RELATIONSHIP_SYMBOL_CHARS` 一致。MCP 输入校验也复用同一引擎上限。
+ */
+export const MAX_SYMBOL_CHARS = 1024;
 
 /**
  * 单引号转义（实现已收进 shared `lib/cli-safety`）。
@@ -56,15 +59,26 @@ export function shq(value: string, platform: PathPlatform = "posix"): string {
   return sharedShq(value, platform);
 }
 
+function textLength(value: string, countCodePoints: boolean): number {
+  if (!countCodePoints) {
+    return value.length;
+  }
+  // 上游按 Rust `chars().count()` 计数；这里需要码位数，不能用 UTF-16 长度。
+  // oxlint-disable-next-line unicorn/prefer-spread
+  return Array.from(value).length;
+}
+
 /** 长度上界校验（超限即抛，避免整条命令撑爆 argv）。 */
 function assertTextLen(
   value: string,
   name: string,
   messages: ZvecGrepMessages,
   maxChars: number,
+  countCodePoints = false,
 ): string {
-  if (value.length > maxChars) {
-    throw new TypeError(fill(messages.textTooLong, { name, maxChars, actual: value.length }));
+  const actual = textLength(value, countCodePoints);
+  if (actual > maxChars) {
+    throw new TypeError(fill(messages.textTooLong, { name, maxChars, actual }));
   }
   return value;
 }
@@ -78,6 +92,7 @@ export function optionalText(
   name: string,
   messages: ZvecGrepMessages,
   maxChars: number,
+  countCodePoints = false,
 ): string {
   if (value === undefined || value === null) {
     return "";
@@ -88,7 +103,7 @@ export function optionalText(
   if (value.includes("\u0000")) {
     throw new Error(fill(messages.noNulBytes, { name }));
   }
-  return assertTextLen(value.trim(), name, messages, maxChars);
+  return assertTextLen(value.trim(), name, messages, maxChars, countCodePoints);
 }
 
 /**

@@ -36,14 +36,14 @@ import {
   stringList,
 } from "./argv-guard.ts";
 // embedding 候选清单：构造期 allowlist 的唯一来源，与设置卡的 <select> 共用同一份。
-// 远程组随 0.3.0 引入：`allowRemote` 放行的是远程**闭集**（REMOTE_EMBEDDING_CATALOG），
-// 不是任意前缀的引用；见 indexEmbedding。
+// 远程模型还受 `allowRemote` 与目录的版本/实验能力约束；见 indexEmbedding。
 import {
-  LOCAL_EMBEDDINGS,
-  REMOTE_EMBEDDING_CATALOG,
+  DEFAULT_EMBEDDING_CATALOG,
+  embeddingReferenceAllowed,
   isCustomHttpEmbedding,
   isLocalEmbedding,
   isRemoteEmbedding,
+  type EmbeddingCatalogResolution,
 } from "./embedding-catalog.ts";
 import {
   NO_ZG_CAPABILITIES,
@@ -470,6 +470,11 @@ export interface SearchArgs {
    */
   rg?: unknown;
   /**
+   * Git 修订（HEAD 能力 `zg --rg --rev <rev>`，提交 6db6e20c）。仅穷举/文件发现通道；
+   * 未启用 experimentalHeadCli 时宿主不会把它放进工具 schema 且执行前直接拒绝。
+   */
+  revision?: unknown;
+  /**
    * 文件发现模式（0.3.0 的 `zg --rg --files`）：不搜索内容，列出按当前过滤规则筛过的文件
    * 清单（上游源码 `file_selection/policy.rs`：默认感知 .gitignore/.ignore/.rgignore 三件套、
    * `paths.sort()` 排序、无结果上限）。它与穷举内容检索互斥——上游明拒 `--limit` 与
@@ -771,6 +776,10 @@ function buildExhaustiveCommand(
   assertExhaustiveArgs(args, messages);
   const quote = quoteFor(args.platform ?? "posix");
   const parts: string[] = ["zg", "--rg"];
+  const revision = optionalText(args.revision, "revision", messages, MAX_FILTER_CHARS);
+  if (revision.length > 0) {
+    parts.push("--rev", quote(revision));
+  }
   // 穷举模式下 query 就是 rg 的 pattern，不再有「多路查询组」这回事。
   const pattern = optionalText(args.query, "query", messages, MAX_QUERY_CHARS);
   if (pattern.length === 0) {
@@ -805,7 +814,12 @@ function buildFilesCommand(
 ): BuiltCommand {
   assertFilesArgs(args, messages);
   const quote = quoteFor(args.platform ?? "posix");
-  const parts: string[] = ["zg", "--rg", "--files"];
+  const parts: string[] = ["zg", "--rg"];
+  const revision = optionalText(args.revision, "revision", messages, MAX_FILTER_CHARS);
+  if (revision.length > 0) {
+    parts.push("--rev", quote(revision));
+  }
+  parts.push("--files");
   pushPathFilters(parts, args, messages, quote);
   pushTimeFilters(parts, args, messages, quote);
   parts.push(modeFlag(mode));
@@ -838,6 +852,12 @@ export function buildSearchCommand(
 ): BuiltCommand {
   const platform = args.platform ?? "posix";
   const root = assertAbsoluteRoot(args.root, messages, platform);
+  // --rev 是 `zg --rg` 透传面的 Git 修订参数；索引通道没有这一旗标。显式拒绝空串以外的
+  // 非穷举请求，避免把 revision 静默丢弃后返回与修订无关的结果。
+  const revision = optionalText(args.revision, "revision", messages, MAX_FILTER_CHARS);
+  if (revision.length > 0 && channel === "indexed") {
+    throw new Error(messages.revisionRequiresRg);
+  }
   if (channel === "files") {
     return buildFilesCommand(args, root, messages, mode);
   }
@@ -851,6 +871,15 @@ export interface IndexArgs {
   /** 路径与命令方言（宿主注入；缺省 posix，理由同 SearchArgs.platform）。 */
   platform?: PathPlatform;
   embedding?: unknown;
+  /**
+   * 图片索引策略（HEAD 能力 `--image=auto|true|false`，提交 ff78f881/18e6f1f1）。
+   * 命令行是 require_equals 的等号形式，且 `--image` 无值等价 true。
+   */
+  imageScan?: unknown;
+  /**
+   * 图片专用 embedding（HEAD 能力：重复 `--embedding image=<模型>`，如远程多模态模型）。
+   */
+  imageEmbedding?: unknown;
   rebuild?: unknown;
   /** 后台执行：宿主据此决定起进程后立刻返回，而不是等它跑完。命令行上无对应旗标。 */
   background?: unknown;
@@ -1186,38 +1215,98 @@ function pushIndexResetPathsFlag(
  * 返回第二位：解析出的引用是否远程——`--allow-remote` 旗标的发放判据。缺省引用是远程
  * 且部署开放时同样成立（设置卡允许把 defaultEmbedding 选成远程模型）。
  */
+function classifyEmbeddingReference(
+  reference: string,
+  messages: ZvecGrepMessages,
+  allowRemote: boolean,
+  catalog: EmbeddingCatalogResolution,
+): { remote: boolean } {
+  const customHttp = isCustomHttpEmbedding(reference);
+  if (isLocalEmbedding(reference)) {
+    if (catalog.local.some((entry) => entry.reference === reference)) {
+      return { remote: false };
+    }
+    // 静态闭集里有、但当前 zg 能力目录没有的 HEAD-only 模型（如 embeddinggemma-2）：
+    // 不把未知旗标/模型名交给 zg 报泛化错误，直接给升级/开关指引。
+    throw new Error(fill(messages.embeddingCliUnsupported, { reference }));
+  }
+  if (isRemoteEmbedding(reference) || customHttp) {
+    if (!allowRemote) {
+      throw new Error(
+        fill(messages.embeddingNotAllowed, {
+          reference,
+          choices: catalog.local.map((entry) => entry.reference).join(" | "),
+        }),
+      );
+    }
+    if (!embeddingReferenceAllowed(reference, catalog, true)) {
+      // 远程授权已开、但该模型/自定义 http 能力不在当前 zg 目录或版本表里（HEAD 能力）。
+      throw new Error(fill(messages.embeddingCliUnsupported, { reference }));
+    }
+    return { remote: true };
+  }
+  const allowedChoices = [
+    ...catalog.local.map((entry) => entry.reference),
+    ...catalog.remote.map((entry) => entry.reference),
+    ...(catalog.customHttpModels ? ["http/<name>"] : []),
+  ];
+  throw new Error(
+    fill(messages.embeddingNotAllowed, {
+      reference,
+      choices: allowedChoices.join(" | "),
+    }),
+  );
+}
+
 function indexEmbedding(
   args: IndexArgs,
   defaultEmbedding: string,
   messages: ZvecGrepMessages,
   allowRemote: boolean,
+  catalog: EmbeddingCatalogResolution = DEFAULT_EMBEDDING_CATALOG,
 ): { reference: string; remote: boolean } {
   const given = optionalText(args.embedding, "embedding", messages, MAX_FILTER_CHARS);
   const reference = given.length > 0 ? given : defaultEmbedding;
-  if (isLocalEmbedding(reference)) {
-    return { reference, remote: false };
+  const { remote } = classifyEmbeddingReference(reference, messages, allowRemote, catalog);
+  return { reference, remote };
+}
+
+/**
+ * 解析图片索引策略（上游 `parse_image_indexing`）：无值省略（保留 zg 已保存值），
+ * 布尔 true/false 与 `auto`/`true`/`false` 字符串等价；其余值在构造期拒绝。
+ */
+const IMAGE_SCAN_VALUES = new Map<unknown, "auto" | "true" | "false">([
+  [true, "true"],
+  [false, "false"],
+  ["auto", "auto"],
+  ["true", "true"],
+  ["false", "false"],
+]);
+
+function parseImageScan(
+  value: unknown,
+  messages: ZvecGrepMessages,
+): "auto" | "true" | "false" | undefined {
+  const resolved = value === undefined || value === null ? undefined : IMAGE_SCAN_VALUES.get(value);
+  if (value !== undefined && value !== null && resolved === undefined) {
+    throw new Error(messages.imageScanInvalid);
   }
-  if (isRemoteEmbedding(reference) || isCustomHttpEmbedding(reference)) {
-    if (allowRemote) {
-      return { reference, remote: true };
-    }
-    throw new Error(
-      fill(messages.embeddingNotAllowed, {
-        reference,
-        choices: LOCAL_EMBEDDINGS.map((entry) => entry.reference).join(" | "),
-      }),
-    );
-  }
-  throw new Error(
-    fill(messages.embeddingNotAllowed, {
-      reference,
-      choices: [
-        ...LOCAL_EMBEDDINGS.map((entry) => entry.reference),
-        ...REMOTE_EMBEDDING_CATALOG.map((entry) => entry.reference),
-        "http/<name>",
-      ].join(" | "),
-    }),
-  );
+  return resolved;
+}
+
+/** 图片专用 embedding：空串视为未提供；非空时走与文本模型相同的远程/目录/授权判据。 */
+function imageEmbeddingOf(
+  args: IndexArgs,
+  messages: ZvecGrepMessages,
+  allowRemote: boolean,
+  catalog: EmbeddingCatalogResolution,
+): { reference: string; remote: boolean } | undefined {
+  const reference = optionalText(args.imageEmbedding, "imageEmbedding", messages, MAX_FILTER_CHARS);
+  const classified =
+    reference.length === 0
+      ? undefined
+      : classifyEmbeddingReference(reference, messages, allowRemote, catalog);
+  return classified === undefined ? undefined : { reference, remote: classified.remote };
 }
 
 /**
@@ -1236,6 +1325,8 @@ const INDEX_ONLY_PARAMS: readonly (keyof IndexArgs)[] = [
   "autoCodeFilter",
   "ftsExtraParams",
   "embedding",
+  "imageScan",
+  "imageEmbedding",
   "globs",
   "insensitiveGlobs",
   "fileTypes",
@@ -1276,6 +1367,8 @@ export interface BuildIndexCommandOptions {
   readonly mode?: ClientMode;
   readonly allowRemote?: boolean;
   readonly capabilities?: ZgCapabilities;
+  /** 当前 zg 实际模型目录/版本能力；缺省仅为已发布 0.3.1 基线（见 DEFAULT_EMBEDDING_CATALOG）。 */
+  readonly embeddingCatalog?: EmbeddingCatalogResolution | undefined;
 }
 
 export function buildIndexCommand(
@@ -1310,12 +1403,30 @@ export function buildIndexCommand(
     return assembled(parts, root, messages, args.platform ?? "posix");
   }
 
-  const { reference, remote } = indexEmbedding(args, defaultEmbedding, messages, allowRemote);
+  const catalog = options.embeddingCatalog ?? DEFAULT_EMBEDDING_CATALOG;
+  const { reference, remote } = indexEmbedding(
+    args,
+    defaultEmbedding,
+    messages,
+    allowRemote,
+    catalog,
+  );
+  const imageEmbedding = imageEmbeddingOf(args, messages, allowRemote, catalog);
+  const imageScan = parseImageScan(args.imageScan, messages);
   parts.push("--embedding", quote(reference));
-  if (remote) {
+  if (imageEmbedding !== undefined) {
+    // 上游 `--embedding` 是重复参数；image=<MODEL> 是图片集合的专用模型选择
+    // （rust/crates/zg-cli/src/lib.rs 的 parse_embedding_models）。
+    parts.push("--embedding", quote(`image=${imageEmbedding.reference}`));
+  }
+  if (remote || imageEmbedding?.remote === true) {
     // 0.3.0 的非交互远程授权门槛（上游 authorization.rs）：没有 workspace grant 时，
     // 非交互索引必须带这一位；有 grant 时带上也无害（跳过的只是「已授权」检查）。
     parts.push("--allow-remote");
+  }
+  if (imageScan !== undefined) {
+    // 上游要求 require_equals：`--image auto`（空格分隔）会被当成位置参数，必须等号。
+    parts.push(`--image=${imageScan}`);
   }
   pushIndexBoolFlags(parts, flags);
   pushIndexGlobs(parts, args, flags, messages, quote);
@@ -1360,35 +1471,65 @@ export function buildStatusCommand(
   return assembled(parts, root, messages, args.platform ?? "posix");
 }
 
-/** 关系查询方向：zg 0.3.1 的 `--callers`（谁调用它）与 `--callees`（它调用谁）。 */
-export type RelationshipKind = "callers" | "callees";
+/**
+ * 关系查询方向：zg 0.3.1 的 `--callers`（谁调用它）与 `--callees`（它调用谁）；
+ * `definitions` 对应 HEAD 新增的 `--find-definition`（提交 c75e0c24）。
+ */
+export type RelationshipKind = "callers" | "callees" | "definitions";
 
 export interface RelationshipArgs {
   root: unknown;
   /** 路径与命令方言（宿主注入；缺省 posix）。 */
   platform?: PathPlatform;
-  /** 符号名或带作用域的名字（如 `Class::method`）；必填，trim 后 1-256 字符。 */
+  /** 符号名或带作用域的名字（如 `Class::method`）；必填，trim 后最多 1024 个码位。 */
   symbol?: unknown;
   globs?: unknown;
   insensitiveGlobs?: unknown;
   limit?: unknown;
+  /** 仅 definitions：`--preview short|signatures|full`，缺省 short（HEAD 能力）。 */
+  preview?: unknown;
 }
 
 /**
- * symbol 取值：必填符号名，trim 后 1-256 字符（上限与 zg 0.3.1 RelationshipInput
- * 的 maxLength 一致）。类型错由 optionalText 报 mustBeString，空串/缺省报 symbolRequired，
- * 超长报 textTooLong。
+ * symbol 取值：必填符号名，trim 后最多 1024 个 Unicode 码位（与 zg 0.3.1
+ * `RelationshipOptions::validate` 的 `chars().count()` 一致）。类型错由
+ * optionalText 报 mustBeString，空串/缺省报 symbolRequired，超长报 textTooLong。
  */
 function relationshipSymbolOf(value: unknown, messages: ZvecGrepMessages): string {
-  const symbol = optionalText(value, "symbol", messages, MAX_SYMBOL_CHARS);
+  const symbol = optionalText(value, "symbol", messages, MAX_SYMBOL_CHARS, true);
   if (symbol.length === 0) {
     throw new Error(messages.symbolRequired);
   }
   return symbol;
 }
 
+/** 定义查询的展开粒度（上游 `DefinitionPreview`）；缺省 short。 */
+export type DefinitionPreview = "short" | "signatures" | "full";
+
+const DEFINITION_PREVIEW_VALUES = new Set<string>(["short", "signatures", "full"]);
+
+function isDefinitionPreview(value: unknown): value is DefinitionPreview {
+  return typeof value === "string" && DEFINITION_PREVIEW_VALUES.has(value);
+}
+
+function definitionPreviewOf(
+  value: unknown,
+  messages: ZvecGrepMessages,
+): DefinitionPreview | undefined {
+  const absent: DefinitionPreview | undefined = undefined;
+  if (value === undefined || value === null) {
+    return absent;
+  }
+  if (!isDefinitionPreview(value)) {
+    throw new Error(messages.definitionPreviewInvalid);
+  }
+  // oxlint-disable-next-line typescript/consistent-return -- 空值以 undefined 表示省略，合法字符串经类型守卫收窄后在末尾返回
+  return value;
+}
+
 /**
- * 构造关系查询命令（0.3.1：`zg --callers|--callees <symbol> [root] [options]`）。
+ * 构造关系查询命令（0.3.1：`zg --callers|--callees <symbol> [root] [options]`；
+ * definitions 为 HEAD 的 `zg --find-definition`，带 `--preview`）。
  * 旗标全部排在 `--` 之前、symbol 与 root 放在 `--` 之后：符号名可能以 `-` 开头
  * （如某些语言的操作符方法），不隔 `--` 会被 clap 当成选项。root 同时作为 workdir
  * 与位置参数传入（与 index/status 同形）。`--limit` 默认 20、区间 1-50 与上游一致；
@@ -1404,12 +1545,19 @@ export function buildRelationshipCommand(
   const root = assertAbsoluteRoot(args.root, messages, platform);
   const quote = quoteFor(platform);
   const symbol = relationshipSymbolOf(args.symbol, messages);
+  const flag = kind === "definitions" ? "--find-definition" : `--${kind}`;
   const parts: string[] = [
     "zg",
-    `--${kind}`,
+    flag,
     "--limit",
     String(resolveLimit(args.limit, messages, DEFAULT_RELATIONSHIP_LIMIT)),
   ];
+  if (kind === "definitions") {
+    const preview = definitionPreviewOf(args.preview, messages);
+    if (preview !== undefined) {
+      parts.push("--preview", preview);
+    }
+  }
   for (const glob of singleOrList(args.globs, "globs", messages)) {
     parts.push("--glob", quote(glob));
   }

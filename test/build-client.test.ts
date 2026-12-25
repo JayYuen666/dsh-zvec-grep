@@ -363,6 +363,12 @@ await declareSchemaCoverage(import.meta.url, {
         "确定性拒掉（approvalPolicy: never），放进设置卡只会让人以为开关生效了",
     },
     {
+      field: "experimentalHeadCli",
+      reason:
+        "非 volatile 部署值（cordis.yml config: 改）：默认关闭的未发布 zg HEAD 能力开关；" +
+        "设置卡没有对应控件，开启后才注册实验性参数、工具和命令面",
+    },
+    {
       field: "remoteEmbeddingApiKeyFrom",
       reason:
         "非 volatile 部署值（cordis.yml config: 改）：只记宿主进程里那个装凭据的环境变量**名字**，" +
@@ -475,6 +481,7 @@ async function loadClientExports(): Promise<{
         ToggleField: () => null,
         diffTouched: () => [],
         errorText: String,
+        remoteServiceKey: (namespace: string) => `remote:${namespace}`,
         splitHint: () => ({}),
         useInvalidFields: () => ({
           blocked: false,

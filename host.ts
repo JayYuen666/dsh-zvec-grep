@@ -1,10 +1,12 @@
+/* oxlint-disable eslint/max-lines -- 工具注册、设置卡远程方法和宿主执行适配共享同一套运行时状态与消息装配；按当前插件边界继续拆文件会重复搬运 host、runtime、messages 与注册上下文。 */
 // zvec-grep（zg）dsh 插件 Host 半。
 //
 // 职责：
 //   1. 带一份导出 Config schema（可编辑的 volatile 七项 defaultEmbedding / defaultLimit /
 //      hfEndpoint / enforceSearchFirst / grepBudgetPerSearch / unlockWindowMin / transport，
-//      另加十一枚非 volatile 部署值：三枚超时、stdoutMaxBytes、clientMode、daemonUrl、
-//      rebuildWaitMs、远程 embedding 三件套、requireApprovalForExplicitRoot）：
+//      另加十二枚非 volatile 部署值：三枚超时、stdoutMaxBytes、clientMode、daemonUrl、
+//      rebuildWaitMs、远程 embedding 三件套、requireApprovalForExplicitRoot、
+//      experimentalHeadCli）：
 //      0.1.7 起设置命名空间
 //      是**隐式**的——宿主按 profile 条目 id（`zvec-grep`，见 cordis.patch.yml）把标了
 //      `.volatile()` 的字段投影成设置表单，插件侧不再注册。
@@ -94,7 +96,12 @@ import type { SystemPrompt } from "@deepseek-ai/dsh-system-prompt";
 // 只取 TextBlock 而不是 ContentBlock——理由见 textBlock 的注释。
 import type { TextBlock } from "@deepseek-ai/dsh-llm";
 import type { TimerService } from "@deepseek-ai/cordis-plugin-timer";
-import { DEFAULT_EMBEDDING } from "./lib/embedding-catalog.ts";
+import {
+  DEFAULT_EMBEDDING,
+  RELEASED_BASELINE_VERSION,
+  resolveEmbeddingCatalog,
+} from "./lib/embedding-catalog.ts";
+import type { EmbeddingCatalogResolution } from "./lib/embedding-catalog.ts";
 import {
   assertAbsoluteRoot,
   buildSearchCommand,
@@ -146,7 +153,11 @@ import {
 } from "./lib/relationship-tools.ts";
 import { runtimePlatform } from "./lib/platform.ts";
 import { createVersionedIndexProbe, evictAged, touch } from "./lib/cache-eviction.ts";
-import { comparablePath, indexProbeOf } from "./lib/workspace-storage.ts";
+import {
+  comparablePath,
+  indexProbeOf,
+  MINIMUM_MANIFEST_INDEX_VERSION,
+} from "./lib/workspace-storage.ts";
 import type { PathPlatform } from "./lib/platform.ts";
 // 活跃重建的统一状态源：占位互斥、作业 id 补写时机、等待者唤醒都在这一层。
 import { createRebuildRegistry } from "./lib/rebuild-state.ts";
@@ -165,10 +176,13 @@ import {
   MINIMUM_ZG_VERSION,
   formatZgVersion,
   isBelowMinimumZgVersion,
-  minimumIndexVersion,
   parseZgVersion,
+  versionAtLeast,
 } from "./lib/zg-version.ts";
 import type { ZgVersion } from "./lib/zg-version.ts";
+// zg 状态里的重建信号：索引格式是否要重建以 zg 自己的 status/版本错误为准，
+// 不再按 zg 发布版本号猜测（HEAD 构建的版本号可能仍是 0.3.1）。
+import { parseZgStatusOutput, statusRequiresRebuild } from "./lib/zg-status.ts";
 import {
   NO_ZG_CAPABILITIES,
   parseZgIndexHelp,
@@ -361,6 +375,16 @@ export interface Config {
    * 可操作范围——用户点了「允许」也只对本次调用生效，且后面那道 root 校验照跑。
    */
   requireApprovalForExplicitRoot: boolean;
+  /**
+   * 显式启用尚未在本包测试机的 zg 0.3.1 上完成端到端验证的 HEAD 命令面：
+   * `zg_search` 的 `--rev`、`zg_definitions`（`--find-definition`）、`zg_index` 的
+   * 图片索引开关 `--image`，以及无法从 `zg --help models` 枚举的 `http/<名称>` 自定义模型。
+   * 默认 false：这些参数/工具不暴露，模型目录按 0.3.1 帮助与已知版本表过滤。
+   * 打开后命令仍受 zg 实际能力、远程 embedding 授权与本包参数校验约束；上游行为以
+   * 源码核对为准，标注为「未验证」的部分见 README/CHANGELOG。非 volatile 部署值，
+   * 只能在 cordis 行 config 配置，不进设置卡。
+   */
+  experimentalHeadCli: boolean;
 }
 
 /**
@@ -778,6 +802,8 @@ interface ZgVersionGate {
   version: () => ZgVersion | undefined;
   /** 当前 zg 的索引参数能力表（探测失败或未安装时为全 false）。 */
   indexCapabilities: () => Promise<ZgCapabilities>;
+  /** 按 `zg --help models` 实际目录、版本表与实验开关解析的模型能力（失败回落版本表）。 */
+  modelCatalog: () => Promise<EmbeddingCatalogResolution>;
 }
 
 /** 版本过低的文案：回显实际版本与下限值，并给出唯一的出路（升级 zvec-grep）。 */
@@ -853,12 +879,43 @@ async function probeZgIndexHelp(
 }
 
 /**
+ * 跑 `zg --help models`，只交 stdout；任何失败都交 undefined（与版本探测同一 fail-open 口径，
+ * 由解析器回落已知版本表，不把卡片引导成「zg 坏了」）。
+ */
+async function probeZgModelsHelp(
+  host: HostCtx,
+  config: Config,
+  tokenOf: () => string | undefined,
+): Promise<string | undefined> {
+  let stdout: string | undefined;
+  try {
+    const token = tokenOf();
+    const env = zgEnv(config, token === undefined ? undefined : { ZVEC_GREP_SERVER_TOKEN: token });
+    const spec = host.shell.resolve({
+      command: "zg --help models",
+      workdir: tmpdir(),
+      timeoutMs: ZG_VERSION_PROBE_TIMEOUT_MS,
+      stdoutMaxBytes: config.stdoutMaxBytes,
+      ...(env ? { env } : {}),
+    });
+    const execution = await host.shell.execute(spec);
+    const result = await execution.result();
+    if (result.exitCode === 0) {
+      stdout = result.stdout.text;
+    }
+  } catch {
+    // gates-allow: 探测失败按“没有动态目录”处理，版本表和远程授权仍独立生效。
+  }
+  return stdout;
+}
+
+/**
  * 建这道门槛。缓存挂在闭包里（随 apply 生死），TTL 到期或探测失败后重探一次。
  *
  * workdir 取系统临时目录而不是会话 cwd：这是一次与工作区无关的纯打印探测，
  * 不该因为某个会话的工作区不存在而失败，也不该顺手触发 root 授权那一套。
  */
-function createZgVersionGate(
+export function createZgVersionGate(
   host: HostCtx,
   config: Config,
   tokenOf: () => string | undefined,
@@ -868,6 +925,8 @@ function createZgVersionGate(
   let probing: Promise<void> | undefined;
   let cachedCapabilitiesAt = 0;
   let cachedCapabilities: ZgCapabilities | undefined;
+  let cachedModelsHelpAt = 0;
+  let cachedModelsHelp: string | undefined;
   const prime = async (): Promise<void> => {
     if (Date.now() - cachedAt < ZG_VERSION_TTL_MS) {
       return;
@@ -902,6 +961,28 @@ function createZgVersionGate(
       cachedCapabilities = probed;
       cachedCapabilitiesAt = now;
       return probed;
+    },
+    async modelCatalog(): Promise<EmbeddingCatalogResolution> {
+      await prime();
+      // 0.3.1 已能输出模型帮助，因此版本明确达到基线时应按实际输出过滤，不能只等 0.3.2。
+      // 自编译 HEAD 可能仍报告 0.3.1；版本未知或更旧时，只有显式实验开关允许尝试探测。
+      // 版本未知且未开实验开关时回落已知版本表，实验开关仍可显式放行 http 等 HEAD 能力。
+      const canProbeModelHelp =
+        config.experimentalHeadCli ||
+        (cachedVersion !== undefined && versionAtLeast(cachedVersion, RELEASED_BASELINE_VERSION));
+      const now = Date.now();
+      const modelHelpStale =
+        cachedModelsHelpAt === 0 || now - cachedModelsHelpAt >= ZG_VERSION_TTL_MS;
+      if (canProbeModelHelp && modelHelpStale) {
+        // 探测失败也会写入时间戳；TTL 内不再把 undefined 当作“尚未探测”而重复起进程。
+        cachedModelsHelp = await probeZgModelsHelp(host, config, tokenOf);
+        cachedModelsHelpAt = Date.now();
+      }
+      return resolveEmbeddingCatalog({
+        version: cachedVersion,
+        modelHelp: cachedModelsHelp,
+        experimentalHeadCli: config.experimentalHeadCli,
+      });
     },
   };
 }
@@ -1854,6 +1935,9 @@ const configSchema = Schema.object({
   // 官方用户确认（tools/pre-execute → ctx.approval）。默认关：它只在用户主动改部署配置
   // 时才生效，而打开后的两个已知边界写在 Config 接口的注释里。
   requireApprovalForExplicitRoot: Schema.boolean().default(false),
+  // HEAD 未验证能力的显式开关，默认关；同远程 embedding 三件套一样是非 volatile
+  // 部署值，不进设置卡（见 Config.experimentalHeadCli 注释与 README 的「未验证」清单）。
+  experimentalHeadCli: Schema.boolean().default(false),
 });
 export { configSchema as Config };
 
@@ -2147,47 +2231,58 @@ function enumParameter(values: readonly string[], description: string): JsonSche
   return { type: "string", enum: [...values], description };
 }
 
-/** zg_search 的参数表：逐字段描述都取注册期文案（与 parameters 同生死）。 */
-function searchToolParameters(registered: ZvecGrepMessages): ToolParameters {
+/** zg_search 的参数表：逐字段描述都取注册期文案（与 parameters 同生死）。
+ *  revision 是未发布 HEAD 能力，仅 experimentalHeadCli 打开时进 schema，默认工具面不变。 */
+function searchToolParameters(
+  registered: ZvecGrepMessages,
+  experimentalHeadCli: boolean,
+): ToolParameters {
+  const properties: Record<string, JsonSchemaNode> = {
+    root: { type: "string", description: registered.rootSearchDescription },
+    query: { type: "string", description: registered.queryDescription },
+    queries: {
+      type: "array",
+      items: { type: "string" },
+      description: registered.queriesDescription,
+    },
+    fts: { type: "array", items: { type: "string" }, description: registered.ftsDescription },
+    vector: {
+      type: "array",
+      items: { type: "string" },
+      description: registered.vectorDescription,
+    },
+    fuse: { type: "boolean", description: registered.fuseDescription },
+    rg: { type: "boolean", description: registered.rgDescription },
+    limit: { type: "integer", description: registered.limitDescription },
+    preview: enumParameter(PREVIEW_NAMES, registered.previewDescription),
+    refresh: enumParameter(REFRESH_NAMES, registered.refreshDescription),
+    globs: pathFilterParameter(registered.globsDescription),
+    insensitiveGlobs: pathFilterParameter(registered.insensitiveGlobsDescription),
+    fileTypes: pathFilterParameter(registered.fileTypesDescription),
+    excludedFileTypes: pathFilterParameter(registered.excludedFileTypesDescription),
+    symbolTypes: {
+      type: "array",
+      items: { type: "string", enum: [...SYMBOL_TYPE_NAMES] },
+      description: registered.symbolTypesDescription,
+    },
+    preferSymbol: { type: "boolean", description: registered.preferSymbolDescription },
+    trace: { type: "boolean", description: registered.traceDescription },
+    modifiedAfter: { type: "string", description: registered.modifiedAfterDescription },
+    modifiedBefore: { type: "string", description: registered.modifiedBeforeDescription },
+    device: { type: "string", description: registered.deviceDescription },
+    files: { type: "boolean", description: registered.filesDescription },
+    category: pathFilterParameter(registered.categoryDescription),
+    categoryNot: pathFilterParameter(registered.categoryNotDescription),
+  };
+  if (experimentalHeadCli) {
+    properties["revision"] = {
+      type: "string",
+      description: registered.revisionDescription,
+    };
+  }
   return {
     type: "object",
-    properties: {
-      root: { type: "string", description: registered.rootSearchDescription },
-      query: { type: "string", description: registered.queryDescription },
-      queries: {
-        type: "array",
-        items: { type: "string" },
-        description: registered.queriesDescription,
-      },
-      fts: { type: "array", items: { type: "string" }, description: registered.ftsDescription },
-      vector: {
-        type: "array",
-        items: { type: "string" },
-        description: registered.vectorDescription,
-      },
-      fuse: { type: "boolean", description: registered.fuseDescription },
-      rg: { type: "boolean", description: registered.rgDescription },
-      limit: { type: "integer", description: registered.limitDescription },
-      preview: enumParameter(PREVIEW_NAMES, registered.previewDescription),
-      refresh: enumParameter(REFRESH_NAMES, registered.refreshDescription),
-      globs: pathFilterParameter(registered.globsDescription),
-      insensitiveGlobs: pathFilterParameter(registered.insensitiveGlobsDescription),
-      fileTypes: pathFilterParameter(registered.fileTypesDescription),
-      excludedFileTypes: pathFilterParameter(registered.excludedFileTypesDescription),
-      symbolTypes: {
-        type: "array",
-        items: { type: "string", enum: [...SYMBOL_TYPE_NAMES] },
-        description: registered.symbolTypesDescription,
-      },
-      preferSymbol: { type: "boolean", description: registered.preferSymbolDescription },
-      trace: { type: "boolean", description: registered.traceDescription },
-      modifiedAfter: { type: "string", description: registered.modifiedAfterDescription },
-      modifiedBefore: { type: "string", description: registered.modifiedBeforeDescription },
-      device: { type: "string", description: registered.deviceDescription },
-      files: { type: "boolean", description: registered.filesDescription },
-      category: pathFilterParameter(registered.categoryDescription),
-      categoryNot: pathFilterParameter(registered.categoryNotDescription),
-    },
+    properties,
   };
 }
 
@@ -2456,14 +2551,20 @@ async function runSearchTool(
       ? undefined
       : boolOf(args["rg"], "rg", messages);
   const files = boolOf(args["files"], "files", messages);
-  // 版本下限先于索引探测：minimumIndexVersion 依赖当前 zg 版本，先 ensure 再 findIndexRoot
-  // 才能让 0.3.2+ 对 v2 残留索引判「无索引」，而不是在版本未探测时按旧下限把它当可查索引。
+  // 版本门只确认本机 zg 不低于 0.3.1；它不按发布版本猜测索引格式。findIndexRoot 与
+  // indexProbe 按本包识别的清单格式下限（indexVersion>=2）和 recordedPath 判断索引是否存在。
+  // 索引是否过期或需要重建，由 zg status 的实际输出及对应重建引导处理，不在此处推断。
   await runtime.versionGate.ensure(messages);
   // 选检索通道：模型显式给 files 就走文件发现；显式给 rg 就照办；都没给则看这棵树有没有
   // 索引——没有就改走穷举词法通道。判据用 findIndexRoot（向上找祖先）与 zg 自己的行为
   // 一致：实测 zg 在索引根的子目录里同样能检索到，所以「根自身没索引」不能当判据。
   const indexRoot = findIndexRoot(resolvedRoot, indexProbe, undefined, runtime.platform);
   const channel = pickChannel(files, explicit, indexRoot !== undefined);
+  // revision 是未发布 HEAD 的 `zg --rg --rev` 能力：默认不进 schema，这里再做一道执行期
+  // 兜底（绕过旧客户端/直接调用），明确提示开关与版本前提，不静默忽略。
+  if (args["revision"] !== undefined && args["revision"] !== null && !config.experimentalHeadCli) {
+    throw new Error(fill(messages.experimentalHeadCliDisabled, { feature: "zg --rg --rev" }));
+  }
   // 自动改道时**显式声明**：模型要的是语义检索，给它的是逐行字面匹配，这两件事的答案形态
   // 完全不同。不声明就成了 S1 认定的那类「静默错误答案」——退出码 0、命中数为零、模型
   // 以为拿到了语义结论。声明之后它至少知道该把结果当字面匹配读，也知道下一步是建索引。
@@ -2548,7 +2649,7 @@ function registerSearchTool(runtime: PluginRuntime, registered: ZvecGrepMessages
     name: "zg_search",
     description: registered.searchToolDescription,
     messages: runtime.messages,
-    parameters: searchToolParameters(registered),
+    parameters: searchToolParameters(registered, runtime.config.experimentalHeadCli),
     concurrencySafe: true,
     timeoutMs: budgetOf(runtime.config.searchTimeoutMs, true, runtime.config.rebuildWaitMs),
     presentCall: (args) => ({
@@ -2561,50 +2662,65 @@ function registerSearchTool(runtime: PluginRuntime, registered: ZvecGrepMessages
 }
 
 /** zg_index 的参数表：`confirm` 必填（guard 兜底见 registerToolGuards）。 */
-function indexToolParameters(registered: ZvecGrepMessages): ToolParameters {
+function indexToolParameters(
+  registered: ZvecGrepMessages,
+  experimentalHeadCli: boolean,
+): ToolParameters {
+  const properties: Record<string, JsonSchemaNode> = {
+    root: { type: "string", description: registered.rootIndexDescription },
+    confirm: { type: "boolean", description: registered.confirmDescription },
+    embedding: { type: "string", description: registered.embeddingDescription },
+    rebuild: { type: "boolean", description: registered.rebuildDescription },
+    graph: { type: "boolean", description: registered.graphDescription },
+    drop: { type: "boolean", description: registered.dropDescription },
+    globs: pathFilterParameter(registered.globsIndexDescription),
+    insensitiveGlobs: pathFilterParameter(registered.insensitiveGlobsDescription),
+    fileTypes: pathFilterParameter(registered.fileTypesIndexDescription),
+    excludedFileTypes: pathFilterParameter(registered.excludedFileTypesDescription),
+    ignoreFiles: pathFilterParameter(registered.ignoreFilesDescription),
+    background: { type: "boolean", description: registered.backgroundDescription },
+    excludeSecrets: { type: "boolean", description: registered.excludeSecretsDescription },
+    hidden: { type: "boolean", description: registered.hiddenDescription },
+    noIgnore: { type: "boolean", description: registered.noIgnoreDescription },
+    nestedGit: { type: "boolean", description: registered.nestedGitDescription },
+    maxDepth: { type: "integer", description: registered.maxDepthDescription },
+    maxFileSizeBytes: { type: "integer", description: registered.maxFileSizeBytesDescription },
+    follow: { type: "boolean", description: registered.followDescription },
+    embeddingConcurrency: {
+      type: "integer",
+      description: registered.embeddingConcurrencyDescription,
+    },
+    device: { type: "string", description: registered.deviceDescription },
+    resetPaths: { type: "boolean", description: registered.resetPathsDescription },
+    indexDir: { type: "string", description: registered.indexDirDescription },
+    ftsLang: { type: "string", description: registered.ftsLangDescription },
+    ftsTokenizer: { type: "string", description: registered.ftsTokenizerDescription },
+    ftsFilters: {
+      type: "array",
+      items: { type: "string" },
+      description: registered.ftsFiltersDescription,
+    },
+    autoCodeFilter: { type: "boolean", description: registered.autoCodeFilterDescription },
+    ftsExtraParams: {
+      type: "object",
+      additionalProperties: true,
+      description: registered.ftsExtraParamsDescription,
+    },
+  };
+  if (experimentalHeadCli) {
+    properties["imageScan"] = {
+      type: "string",
+      enum: ["auto", "true", "false"],
+      description: registered.imageScanDescription,
+    };
+    properties["imageEmbedding"] = {
+      type: "string",
+      description: registered.imageEmbeddingDescription,
+    };
+  }
   return {
     type: "object",
-    properties: {
-      root: { type: "string", description: registered.rootIndexDescription },
-      confirm: { type: "boolean", description: registered.confirmDescription },
-      embedding: { type: "string", description: registered.embeddingDescription },
-      rebuild: { type: "boolean", description: registered.rebuildDescription },
-      graph: { type: "boolean", description: registered.graphDescription },
-      drop: { type: "boolean", description: registered.dropDescription },
-      globs: pathFilterParameter(registered.globsIndexDescription),
-      insensitiveGlobs: pathFilterParameter(registered.insensitiveGlobsDescription),
-      fileTypes: pathFilterParameter(registered.fileTypesIndexDescription),
-      excludedFileTypes: pathFilterParameter(registered.excludedFileTypesDescription),
-      ignoreFiles: pathFilterParameter(registered.ignoreFilesDescription),
-      background: { type: "boolean", description: registered.backgroundDescription },
-      excludeSecrets: { type: "boolean", description: registered.excludeSecretsDescription },
-      hidden: { type: "boolean", description: registered.hiddenDescription },
-      noIgnore: { type: "boolean", description: registered.noIgnoreDescription },
-      nestedGit: { type: "boolean", description: registered.nestedGitDescription },
-      maxDepth: { type: "integer", description: registered.maxDepthDescription },
-      maxFileSizeBytes: { type: "integer", description: registered.maxFileSizeBytesDescription },
-      follow: { type: "boolean", description: registered.followDescription },
-      embeddingConcurrency: {
-        type: "integer",
-        description: registered.embeddingConcurrencyDescription,
-      },
-      device: { type: "string", description: registered.deviceDescription },
-      resetPaths: { type: "boolean", description: registered.resetPathsDescription },
-      indexDir: { type: "string", description: registered.indexDirDescription },
-      ftsLang: { type: "string", description: registered.ftsLangDescription },
-      ftsTokenizer: { type: "string", description: registered.ftsTokenizerDescription },
-      ftsFilters: {
-        type: "array",
-        items: { type: "string" },
-        description: registered.ftsFiltersDescription,
-      },
-      autoCodeFilter: { type: "boolean", description: registered.autoCodeFilterDescription },
-      ftsExtraParams: {
-        type: "object",
-        additionalProperties: true,
-        description: registered.ftsExtraParamsDescription,
-      },
-    },
+    properties,
     // zg_index 仍强制 confirm=true（guard 兜底），root 缺省=当前会话工作区。
     required: ["confirm"],
   };
@@ -2725,6 +2841,18 @@ async function runIndexTool(
   // 之后的检索一直排队等一条永远不会落定的重建。后台那条由 spawnIndexWrite 自己的
   // 在失败的返回路径上释放（它在这道门槛之前就 spawn 不到任何东西，见该函数）。
   await runtime.versionGate.ensure(messages);
+  // 图片索引与图片专用 embedding 同样是 HEAD 命令面；空字符串按未提供处理（命令构造器也会
+  // 把它当缺省），但显式的 false/auto 是有效策略值，必须在开关关闭时拒绝。
+  const hasImageHeadArg =
+    (args["imageScan"] !== undefined && args["imageScan"] !== null) ||
+    (typeof args["imageEmbedding"] === "string" && args["imageEmbedding"].trim().length > 0);
+  if (hasImageHeadArg && !config.experimentalHeadCli) {
+    throw new Error(
+      fill(messages.experimentalHeadCliDisabled, {
+        feature: "zg index --image / image=<model>",
+      }),
+    );
+  }
   // background 在定义上就蕴含 rewriting（见上面那两行）：占位与「走后台」的判断收在同一层。
   // 前台重建的那枚占位另收进一个非空局部量，finally 因此不必再在「有占位 / 没有」之间
   // 做一次永远取同一支的空值兜底。
@@ -2752,6 +2880,7 @@ async function runIndexTool(
       requestedIndexOptions(indexArgs).length > 0
         ? await runtime.versionGate.indexCapabilities()
         : NO_ZG_CAPABILITIES;
+    const embeddingCatalog = await runtime.versionGate.modelCatalog();
     const { command, workdir } = buildIndexCommand(
       indexArgs,
       readDefaultEmbedding(config),
@@ -2760,6 +2889,7 @@ async function runIndexTool(
         mode: readClientMode(config, messages),
         allowRemote: allowRemoteEmbedding(config),
         capabilities,
+        embeddingCatalog,
       },
     );
     const sandbox = sandboxPolicyOf(host, exec);
@@ -2791,7 +2921,7 @@ function registerIndexTool(runtime: PluginRuntime, registered: ZvecGrepMessages)
     name: "zg_index",
     description: registered.indexToolDescription,
     messages: runtime.messages,
-    parameters: indexToolParameters(registered),
+    parameters: indexToolParameters(registered, runtime.config.experimentalHeadCli),
     concurrencySafe: false,
     timeoutMs: budgetOf(runtime.config.indexTimeoutMs, false, runtime.config.rebuildWaitMs),
     // 建索引在时间线上是一次「动作」，不是检索：类别给 other（编辑器里不画放大镜）。
@@ -2806,7 +2936,27 @@ function registerIndexTool(runtime: PluginRuntime, registered: ZvecGrepMessages)
 }
 
 /**
- * zg_status 的执行体：登记工作区 → `zg --status` → 文本原样透传。
+ * zg status 文本里出现明确的重建信号时，追加一条可执行说明。版本不匹配的实际/期望
+ * 版本来自上游错误文案；只有重建状态、没有数字版本时不编造版本号。
+ * @returns 追加的说明；没有重建信号时为 null
+ */
+function statusIndexRebuildNote(text: string, messages: ZvecGrepMessages): string | null {
+  const status = parseZgStatusOutput(text);
+  if (!statusRequiresRebuild(status)) {
+    return null;
+  }
+  let version = "";
+  if (status.unsupportedVersion !== undefined) {
+    const { actual, expected } = status.unsupportedVersion;
+    version = `（实际 indexVersion=${actual}，当前 zg 期望 ${expected}）`;
+  } else if (status.indexVersion !== undefined) {
+    version = `（indexVersion=${status.indexVersion}）`;
+  }
+  return fill(messages.statusIndexRebuildRequired, { version });
+}
+
+/**
+ * zg_status 的执行体：登记工作区 → `zg --status` → 文本原样透传（含重建指引注记）。
  * @param runtime apply 的运行时依赖
  * @param args 官方 deep-frozen 后的工具入参
  * @param exec 执行上下文（signal 与会话工作区）
@@ -2873,9 +3023,12 @@ async function runStatusTool(
               return null;
             }
             const report = result.stdout.text.trim();
-            return report.length > 0
-              ? `${report}\n${fill(messages.statusNotReady, { root, detail: failure })}`
-              : null;
+            if (report.length === 0) {
+              return null;
+            }
+            const indexNote = statusIndexRebuildNote(report, messages);
+            const withNotReady = `${report}\n${fill(messages.statusNotReady, { root, detail: failure })}`;
+            return indexNote === null ? withNotReady : `${withNotReady}\n\n${indexNote}`;
           },
         }
       : {}),
@@ -2896,7 +3049,9 @@ async function runStatusTool(
   if (mode !== "direct") {
     daemonNote = ready ? messages.serverReadyNote : messages.serverUnavailableNote;
   }
-  return daemonNote === null ? { text } : { text: `${text}\n${daemonNote}` };
+  const indexNote = statusIndexRebuildNote(text, messages);
+  const annotated = indexNote === null ? text : `${text}\n\n${indexNote}`;
+  return daemonNote === null ? { text: annotated } : { text: `${annotated}\n${daemonNote}` };
 }
 function registerStatusTool(runtime: PluginRuntime, registered: ZvecGrepMessages): void {
   define(runtime.host, {
@@ -2950,7 +3105,13 @@ async function runRelationshipTool(
     globs: args["globs"],
     insensitiveGlobs: args["insensitiveGlobs"],
     limit: args["limit"],
+    preview: kind === "definitions" ? args["preview"] : undefined,
   };
+  if (kind === "definitions" && !config.experimentalHeadCli) {
+    throw new Error(
+      fill(messages.experimentalHeadCliDisabled, { feature: "zg --find-definition" }),
+    );
+  }
   // 版本下限先于命令构造（见 lib/zg-version.ts）。
   await runtime.versionGate.ensure(messages);
   const { command, workdir } = buildRelationshipCommand(
@@ -2975,14 +3136,27 @@ async function runRelationshipTool(
 
 /** 注册 zg_callers / zg_callees：已知符号名的调用方与被调用方查询。 */
 function registerRelationshipTools(runtime: PluginRuntime, registered: ZvecGrepMessages): void {
-  for (const kind of ["callers", "callees"] as const) {
-    const toolName = `zg_${kind}`;
+  const kinds: RelationshipKind[] = ["callers", "callees"];
+  if (runtime.config.experimentalHeadCli) {
+    kinds.push("definitions");
+  }
+  for (const kind of kinds) {
+    const toolName = kind === "definitions" ? "zg_definitions" : `zg_${kind}`;
+    let description: string;
+    if (kind === "callers") {
+      description = registered.callersToolDescription;
+    } else if (kind === "callees") {
+      description = registered.calleesToolDescription;
+    } else {
+      description = registered.definitionsToolDescription;
+    }
     define(runtime.host, {
       name: toolName,
-      description:
-        kind === "callers" ? registered.callersToolDescription : registered.calleesToolDescription,
+      description,
       messages: runtime.messages,
-      parameters: relationshipToolParameters(registered),
+      parameters: relationshipToolParameters(registered, {
+        preview: kind === "definitions",
+      }),
       concurrencySafe: true,
       timeoutMs: budgetOf(runtime.config.searchTimeoutMs, true, runtime.config.rebuildWaitMs),
       presentCall: (args) => ({
@@ -2995,7 +3169,8 @@ function registerRelationshipTools(runtime: PluginRuntime, registered: ZvecGrepM
   }
 }
 
-/** 五个 zg_* 工具的注册入口：描述与参数表都取注册期文案，执行体共用同一份运行时依赖。 */
+/** zg_* 工具的注册入口：描述与参数表都取注册期文案，执行体共用同一份运行时依赖。
+ *  zg_definitions 仅在 experimentalHeadCli 打开时注册，默认仍是五个工具。 */
 function registerZvecTools(runtime: PluginRuntime, registered: ZvecGrepMessages): void {
   registerSearchTool(runtime, registered);
   registerIndexTool(runtime, registered);
@@ -3102,9 +3277,10 @@ function registerRootApproval(runtime: PluginRuntime): void {
 }
 
 /**
- * search-first 门禁是同步的 `tools.guard`，但索引探测依赖当前 zg 版本的最低 indexVersion
- * （0.3.2+ 不认 v2 清单）。`tools/pre-execute` 是异步阶段且先于 guard 执行，在这里先预热
- * 版本缓存，让首次 grep/rg 的 guard 拿到已探测版本，而不是按「版本未知」的旧下限判定。
+ * search-first 门禁是同步的 `tools.guard`，而命令构造前的 zg 版本下限需要先探测。
+ * `tools/pre-execute` 是异步阶段且先于 guard 执行，在这里先预热版本缓存，让首次
+ * grep/rg 的 guard 与后续命令构造拿到已探测版本。索引格式是否需要重建不按版本猜：
+ * 清单文件只校验本包识别的格式下限，实时重建状态由 zg status 给出（见 zg-status.ts）。
  */
 function registerSearchGateVersionPreload(runtime: PluginRuntime): void {
   const { config, host, platform, versionGate } = runtime;
@@ -3204,9 +3380,11 @@ function apply(ctx: Context, config: Config): void {
   const daemonUrl = readDaemonUrl(config.daemonUrl, localeMessages());
   const tokenFile = tokenFilePath();
   const versionGate = createZgVersionGate(host, config, tokenOf);
+  // 缓存口径键是本包识别的磁盘清单格式下限（固定值）。zg 自身要求的重建版本不在这里
+  // 推断：它随 status 输出与版本不匹配错误变化，由 zg_status 结果与重建流程处理。
   const indexProbe = createVersionedIndexProbe(
-    (dir) => indexProbeOf(dir, platform, versionGate.version()),
-    () => minimumIndexVersion(versionGate.version()),
+    (dir) => indexProbeOf(dir, platform),
+    () => MINIMUM_MANIFEST_INDEX_VERSION,
   );
   const serverGate = createZgServerGate(daemonUrl, tokenOf);
   const runtime: PluginRuntime = {

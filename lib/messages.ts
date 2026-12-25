@@ -164,6 +164,8 @@ export interface ZvecGrepMessages {
   readonly statusRebuilding: string;
   /** `--check-ready` 判出未就绪时的收尾注脚（报告已在上方）：`{root}`、`{detail}`。 */
   readonly statusNotReady: string;
+  /** status 明确要求重建时追加的指引；`{version}` 为实际/期望版本说明，可能为空串。 */
+  readonly statusIndexRebuildRequired: string;
   /** zg_status 的 checkReady 参数说明。 */
   readonly checkReadyDescription: string;
   /** zg_search 的 trace 参数说明。 */
@@ -333,6 +335,26 @@ export interface ZvecGrepMessages {
   readonly filesConflicts: string;
   /** 显式 embedding 不在本地清单、且部署未开放远程：`{reference}`、`{choices}`。 */
   readonly embeddingNotAllowed: string;
+  /** 引用属于当前 zg 不具备的 HEAD 模型/http 能力（实验开关或升级指引）：`{reference}`。 */
+  readonly embeddingCliUnsupported: string;
+  /** 实验性 HEAD CLI 能力未开启：`{feature}`。 */
+  readonly experimentalHeadCliDisabled: string;
+  /** `zg --rg --rev` 只能用于穷举/文件发现通道。 */
+  readonly revisionRequiresRg: string;
+  /** 图片索引开关取值非法。 */
+  readonly imageScanInvalid: string;
+  /** 定义查询 preview 取值非法。 */
+  readonly definitionPreviewInvalid: string;
+  /** zg_search 的 revision 参数说明（仅实验开关开启时进入 schema）。 */
+  readonly revisionDescription: string;
+  /** zg_index 的 imageScan 参数说明。 */
+  readonly imageScanDescription: string;
+  /** zg_index 的 imageEmbedding 参数说明。 */
+  readonly imageEmbeddingDescription: string;
+  /** zg_definitions 工具说明。 */
+  readonly definitionsToolDescription: string;
+  /** zg_definitions 的 preview 参数说明。 */
+  readonly definitionPreviewDescription: string;
   /** drop 与 resetPaths 互斥。 */
   readonly dropWithResetPaths: string;
   /** drop 携带了索引用不上的参数：`{names}` 点名列表。 */
@@ -437,7 +459,7 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
     graphDescription:
       "图索引开关（0.3.1）：true 开启、false 关闭、省略保留已保存的设置；新索引默认关闭。既有索引改变这一位必须同时传 rebuild=true（如 --rebuild --graph）；开启后 zg_callers / zg_callees 可用",
     symbolDescription:
-      "符号名或带作用域的名字（如 Class::method 或 Class.method；::name 只匹配顶层定义），trim 后 1-256 字符",
+      "符号名或带作用域的名字（如 Class::method 或 Class.method；::name 只匹配顶层定义），trim 后 1-1024 个 Unicode 字符",
     relationshipLimitDescription: "每个匹配符号的最大调用点数 1-50，默认 20；越出区间直接报错",
     dropDescription: "删除索引（与其它索引选项互斥）",
     ignoreFilesDescription:
@@ -559,6 +581,10 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
       "而是 checkReady=true 要的那个结论：{detail}" +
       " 若刷新反复失败（报告里出现 `read only mode` 一类写入被拒的措辞），那是该索引自身的" +
       '状态问题，重建即可恢复：zg_index(root="…", confirm=true, rebuild=true)。',
+    statusIndexRebuildRequired:
+      "[zvec-grep] zg 报告该工作区的索引需要重建{version}。索引格式与当前 zg 不匹配" +
+      "（例如旧版 indexVersion）或索引数据不完整时，语义检索与依赖索引的查询都不会正常返回；" +
+      '请执行 zg_index(root="…", confirm=true, rebuild=true) 重建，或在设置卡的工作区重建面板操作。',
     checkReadyDescription:
       "就绪判定：就绪报告照常给出，另行判定索引是否 ready 并在结论里明说。未就绪不是执行失败，报告仍会返回",
     traceDescription:
@@ -680,6 +706,26 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
       "文件发现模式（files=true）与这些参数互斥：{names}。它只列文件、不搜内容——query 会被当成路径、limit 没有意义（上游明拒）、device 不参与文件发现；请去掉这些参数后重发",
     embeddingNotAllowed:
       "embedding 引用 {reference} 不在候选清单内。可选本地模型：{choices}；远程模型（qwen/* 或 http/<名称>，后者需先在 zg 全局 config.json 的 models 表中定义）需在部署配置里打开 allowRemoteEmbedding 才可选，且首次索引要用户授权（zg --auth grant <root> --capability embedding --scope workspace）。未知前缀的引用在任何开关下都不放行——远程端点会把工作区内容送出本机，这个决定必须由用户显式做出。",
+    embeddingCliUnsupported:
+      "embedding 引用 {reference} 不在当前 zg 实际提供的模型目录里（常见于仅存在于未发布 HEAD 的模型，或需要运行时 HTTP 模型配置的 http/<名称> 自定义引用）。请改用设置卡列出的模型，或升级 zg 后重试；若确认本机是包含该能力的未发布构建，可在部署配置显式打开 experimentalHeadCli，且 http 模型仍需 allowRemoteEmbedding 与 zg 侧授权。",
+    experimentalHeadCliDisabled:
+      "实验性 HEAD 命令面未启用，{feature} 不能使用。该能力在本包随附的 zg 0.3.1 基线上未完成真机验证；若部署的是包含对应提交的未发布 zvec-grep 构建，可在 cordis 配置显式设置 experimentalHeadCli: true 后重试，否则请去掉该参数或升级正式版。",
+    revisionRequiresRg:
+      "revision（--rev）只能用于穷举词法或文件发现通道（zg --rg --rev <版本>）；语义索引检索不接受该参数。请把 rg=true 或 files=true 与 revision 一起使用，或去掉 revision。",
+    imageScanInvalid:
+      "imageScan 只接受 auto、true、false（裸 true 等价开启；命令行上必须写成 --image=auto/--image=true/--image=false 的等号形式）。",
+    definitionPreviewInvalid:
+      "preview 只接受 short、signatures、full 之一；缺省为 short（仅符号位置），full 会返回带内容的完整实体。",
+    revisionDescription:
+      "仅在穷举/文件发现通道使用的 Git 修订（对应 zg --rg --rev <rev>），如提交哈希、分支或 HEAD~1。需要未发布 HEAD 构建与 experimentalHeadCli 开关；0.3.1 不支持。",
+    imageScanDescription:
+      "图片索引策略（对应 zg index 的 --image=auto|true|false）：auto 由 zg 推断，true 要求索引图片，false 关闭图片索引。需要未发布 HEAD 构建与 experimentalHeadCli 开关；0.3.1 不支持。",
+    imageEmbeddingDescription:
+      "图片专用 embedding 引用（对应重复的 --embedding image=<模型>），通常是远程多模态模型；与默认文本 embedding 分开指定。需要 experimentalHeadCli、allowRemoteEmbedding 以及 zg 侧远程授权。",
+    definitionsToolDescription:
+      "查询某个符号的定义位置（对应 zg --find-definition）。返回文件、行列与可选代码片段。需要未发布 HEAD 构建与 experimentalHeadCli 开关；0.3.1 仅提供调用方/被调用方查询。",
+    definitionPreviewDescription:
+      "定义结果的展开粒度：short（默认，仅位置）、signatures（含签名）或 full（含完整实体/代码片段）。",
     indexDirMustBeAbsolute: "{name} 必须是绝对路径（收到 {received}）",
     indexOptionUnsupported:
       "当前安装的 zg 不支持 {option}。该选项需要支持它的新版 zvec-grep；请升级 zg 后重试，或去掉这个参数。",
@@ -818,7 +864,7 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
       "rebuild=true (e.g. --rebuild --graph); once enabled zg_callers / zg_callees become available",
     symbolDescription:
       "Symbol name or scope-qualified name (e.g. Class::method or Class.method; ::name selects " +
-      "only top-level definitions), 1-256 characters after trim",
+      "only top-level definitions), 1-1024 Unicode characters after trim",
     relationshipLimitDescription:
       "Maximum call sites per matching symbol, 1-50, default 20; a value outside that range is refused",
     dropDescription: "Delete the index (mutually exclusive with the other index options)",
@@ -1000,6 +1046,11 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
       "This is not an execution failure, it is the conclusion checkReady=true asked for: {detail}" +
       " If refreshes keep failing (wording like `read only mode` means writes are refused), that is " +
       'the index\'s own state — rebuild it to recover: zg_index(root="…", confirm=true, rebuild=true).',
+    statusIndexRebuildRequired:
+      "[zvec-grep] zg reports that this workspace index must be rebuilt{version}. A format mismatch " +
+      "(such as an older indexVersion) or incomplete index data prevents semantic and index-backed " +
+      'queries from returning normally. Rebuild with zg_index(root="…", confirm=true, rebuild=true), ' +
+      "or use the workspace rebuild panel in settings.",
     checkReadyDescription:
       "Readiness verdict: the readiness report is still returned, and the tool additionally states " +
       "whether the index is ready. Not-ready is not an execution failure — the report still comes back",
@@ -1161,6 +1212,30 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
       "a one-time user authorization, zg --auth grant <root> --capability embedding --scope " +
       "workspace). References with unknown prefixes are refused under every switch — a remote " +
       "endpoint sends workspace content off the machine, and that decision belongs to the user.",
+    embeddingCliUnsupported:
+      "Embedding reference {reference} is absent from the model catalog of the installed zg " +
+      "(typically an unreleased HEAD-only model or an http/<name> runtime custom model). Choose " +
+      "a model offered by the settings card, or upgrade zg. If this is a pre-release build that " +
+      "does provide the capability, explicitly enable experimentalHeadCli in deployment config; " +
+      "http models still require allowRemoteEmbedding and zg-side authorization.",
+    experimentalHeadCliDisabled:
+      "The experimental HEAD CLI surface is disabled, so {feature} is unavailable. This capability is not verified against the bundled zg 0.3.1 baseline; if the deployment runs an unreleased zvec-grep build containing the relevant commits, explicitly set experimentalHeadCli: true in cordis config, otherwise remove the parameter or upgrade to a release that provides it.",
+    revisionRequiresRg:
+      "revision (--rev) is only supported on the exhaustive lexical or file-listing channels (zg --rg --rev <rev>); indexed semantic search does not accept it. Set rg=true or files=true with revision, or drop revision.",
+    imageScanInvalid:
+      "imageScan must be one of auto, true, or false (bare true means enabled; on the command line use the equals form --image=auto/--image=true/--image=false).",
+    definitionPreviewInvalid:
+      "preview must be one of short, signatures, or full. Default is short (locations only); full returns complete entities with content.",
+    revisionDescription:
+      "Git revision for the exhaustive or file-listing channel (zg --rg --rev <rev>), such as a commit hash, branch, or HEAD~1. Requires an unreleased HEAD build and experimentalHeadCli; unsupported on 0.3.1.",
+    imageScanDescription:
+      "Image indexing policy (zg index --image=auto|true|false): auto lets zg infer it, true requires image indexing, false disables it. Requires an unreleased HEAD build and experimentalHeadCli; unsupported on 0.3.1.",
+    imageEmbeddingDescription:
+      "Embedding reference dedicated to images (a repeated --embedding image=<model>). Usually a remote multimodal model, specified separately from the text embedding. Requires experimentalHeadCli, allowRemoteEmbedding, and zg-side remote authorization.",
+    definitionsToolDescription:
+      "Find the definition locations of a symbol (zg --find-definition), including file, line/column, and optional snippets. Requires an unreleased HEAD build and experimentalHeadCli; 0.3.1 only provides callers/callees queries.",
+    definitionPreviewDescription:
+      "Expansion level for definition results: short (default, locations only), signatures (with signatures), or full (complete entities and snippets).",
     indexDirMustBeAbsolute: "{name} must be an absolute path (received {received})",
     indexOptionUnsupported:
       "The installed zg does not support {option}. This option needs a newer zvec-grep that " +

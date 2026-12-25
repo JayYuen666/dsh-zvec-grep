@@ -6,6 +6,6 @@
 
 ![Settings card: seven fields in three groups — retrieval defaults, search-first gate, transport — with reading notes on the right.](images/settings-card.svg)
 
-![Eleven deployment values in three groups — time and buffers, process and endpoint, remote and approval — plus three external prerequisites.](images/deployment-boundary.svg)
+![Twelve deployment values in three groups — time and buffers, process and endpoint, remote, approval and the experimental HEAD switch — plus three external prerequisites.](images/deployment-boundary.svg)
 
 Issues and PRs: https://github.com/JayYuen666/dsh-zvec-grep/issues

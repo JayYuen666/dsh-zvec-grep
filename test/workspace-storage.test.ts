@@ -11,6 +11,7 @@ import {
   workspaceStorageDirOf,
 } from "../host.ts";
 import { runtimePlatform } from "../lib/platform.ts";
+import { createVersionedIndexProbe } from "../lib/cache-eviction.ts";
 
 const POSIX = "posix";
 const WIN32 = "win32";
@@ -22,9 +23,6 @@ const APP_ROOT = "/ws/app";
 const WG_DIR = ".zvec-grep";
 const MANIFEST = "manifest.json";
 const CONFIG_FILE = "config.json";
-const VERSION_031 = { major: 0, minor: 3, patch: 1 };
-const VERSION_032 = { major: 0, minor: 3, patch: 2 };
-const VERSION_040 = { major: 0, minor: 4, patch: 0 };
 
 function withTempDir<Result>(prefix: string, run: (dir: string) => Result): Result {
   const dir = mkdtempSync(path.join(tmpdir(), prefix));
@@ -120,17 +118,16 @@ describe("workspaceStorageDirOf 与 readWorkspaceStorageConfig", () => {
   });
 });
 
-describe("indexProbeOf：外置存储与索引版本门槛", () => {
-  it("默认位置 <root>/.zvec-grep/manifest.json；v2 在 0.3.1 上认，0.3.2 起不认", () => {
+describe("indexProbeOf：外置存储与清单格式下限", () => {
+  it("默认位置 <root>/.zvec-grep/manifest.json；v2 与更高整数都按根路径覆盖放行，是否重建交给 zg status", () => {
     withTempDir("zg-root-", (root) => {
       withTempDir("zg-home-", (home) => {
         writeManifest(path.join(root, WG_DIR), 2, root);
-        assert.equal(indexProbeOf(root, HOST_PLATFORM, VERSION_031, home), true);
-        assert.equal(indexProbeOf(root, HOST_PLATFORM, undefined, home), true);
-        assert.equal(indexProbeOf(root, HOST_PLATFORM, VERSION_032, home), false);
-        assert.equal(indexProbeOf(root, HOST_PLATFORM, VERSION_040, home), false);
+        assert.equal(indexProbeOf(root, HOST_PLATFORM, home), true);
+        // 更高的清单版本（上游 HEAD 已为 3）不做上界拒绝：是否被当前 zg 接受由
+        // `zg --status` 的 rebuild required / 版本不匹配错误决定（见 zg-status.test.ts）。
         writeManifest(path.join(root, WG_DIR), 3, root);
-        assert.equal(indexProbeOf(root, HOST_PLATFORM, VERSION_032, home), true);
+        assert.equal(indexProbeOf(root, HOST_PLATFORM, home), true);
       });
     });
   });
@@ -141,10 +138,10 @@ describe("indexProbeOf：外置存储与索引版本门槛", () => {
         withTempDir("zg-ext-home-", (home) => {
           writeManifest(store, 2, root);
           writeStorageConfig(home, { [root]: store });
-          assert.equal(indexProbeOf(root, HOST_PLATFORM, undefined, home), true);
+          assert.equal(indexProbeOf(root, HOST_PLATFORM, home), true);
           // 映射里是别的根：不命中，默认目录没有 manifest ⇒ false。
           writeStorageConfig(home, { [path.join(tmpdir(), "zg-unrelated-root")]: store });
-          assert.equal(indexProbeOf(root, HOST_PLATFORM, undefined, home), false);
+          assert.equal(indexProbeOf(root, HOST_PLATFORM, home), false);
         });
       });
     });
@@ -156,9 +153,32 @@ describe("indexProbeOf：外置存储与索引版本门槛", () => {
         withTempDir("zg-ext-home2-", (home) => {
           writeManifest(store, 2, path.join(tmpdir(), "zg-other-root"));
           writeStorageConfig(home, { [root]: store });
-          assert.equal(indexProbeOf(root, HOST_PLATFORM, undefined, home), false);
+          assert.equal(indexProbeOf(root, HOST_PLATFORM, home), false);
         });
       });
     });
+  });
+});
+
+describe("createVersionedIndexProbe", () => {
+  it("版本键变化时清空旧目录探测缓存", () => {
+    let version = 1;
+    const calls: string[] = [];
+    const probe = createVersionedIndexProbe(
+      (dir) => {
+        calls.push(dir);
+        return true;
+      },
+      () => version,
+      () => 0,
+    );
+
+    assert.equal(probe("/repo"), true);
+    assert.equal(probe("/repo"), true);
+    assert.deepEqual(calls, ["/repo"]);
+
+    version = 2;
+    assert.equal(probe("/repo"), true);
+    assert.deepEqual(calls, ["/repo", "/repo"]);
   });
 });

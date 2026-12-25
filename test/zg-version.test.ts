@@ -6,7 +6,6 @@ import {
   MINIMUM_ZG_VERSION,
   formatZgVersion,
   isBelowMinimumZgVersion,
-  minimumIndexVersion,
   parseZgVersion,
   tooOldZgVersion,
   versionAtLeast,
@@ -150,17 +149,8 @@ describe("tooOldZgVersion", () => {
   });
 });
 
-describe("索引版本下限（minimumIndexVersion）", () => {
-  it("0.3.2 及以上要求 indexVersion 3；0.3.1 及更老或版本未知按 2", () => {
-    assert.equal(minimumIndexVersion({ major: 0, minor: 3, patch: 2 }), 3);
-    assert.equal(minimumIndexVersion({ major: 0, minor: 4, patch: 0 }), 3);
-    assert.equal(minimumIndexVersion({ major: 1, minor: 0, patch: 0 }), 3);
-    assert.equal(minimumIndexVersion({ major: 0, minor: 3, patch: 1 }), 2);
-    assert.equal(minimumIndexVersion({ major: 0, minor: 2, patch: 9 }), 2);
-    assert.equal(minimumIndexVersion(undefined), 2);
-  });
-
-  it("isBelowMinimumZgVersion 与 tooOldZgVersion 同源：0.3.1 够新、0.3.0 太老", () => {
+describe("isBelowMinimumZgVersion", () => {
+  it("与 tooOldZgVersion 同源：0.3.1 够新、0.3.0 太老", () => {
     assert.equal(isBelowMinimumZgVersion({ major: 0, minor: 3, patch: 0 }), true);
     assert.equal(isBelowMinimumZgVersion({ major: 0, minor: 3, patch: 1 }), false);
     assert.equal(isBelowMinimumZgVersion({ major: 0, minor: 4, patch: 0 }), false);

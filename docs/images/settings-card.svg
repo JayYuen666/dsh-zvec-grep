@@ -29,7 +29,7 @@
   </g>
   <text x="48" y="46" font-size="13" font-weight="700" fill="url(#dsh-zg-settings-accent)">DSH PLUGIN · SETTINGS CARD</text>
   <text x="48" y="86" font-size="34" class="strong">Seven fields, three retrieval gates</text>
-  <text x="48" y="117" font-size="15" class="muted">The card is the reference; eleven deployment values stay off-card and need a restart.</text>
+  <text x="48" y="117" font-size="15" class="muted">The card is the reference; twelve deployment values stay off-card and need a restart.</text>
   <rect x="928" y="52" width="140" height="32" rx="16" class="chip"/><circle cx="950" cy="68" r="3.5" fill="#2dd4bf"/><text x="962" y="72.5" font-size="13" class="teal">7 fields · live</text>
   <rect x="1084" y="44" width="48" height="48" rx="14" class="tile"/><path d="M4 21v-7m0-4V3 M12 21v-9m0-4V3 M20 21v-5m0-4V3 M1 14h6 M9 8h6 M17 16h6" transform="translate(1096 56)" class="icon"/>
   <rect x="70" y="157" width="34" height="34" rx="10" class="tile"/><g transform="translate(75 162)" class="icon"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.3-4.3"/></g>
@@ -58,8 +58,8 @@
   <text x="804" y="334" class="copy">Search uses the model recorded in <tspan x="804" dy="19">the index; rebuild after changing it.</tspan></text>
   <text x="804" y="394" font-size="15" class="strong">Rebuild is an action</text>
   <text x="804" y="417" class="copy">Not a preference; roots come from <tspan x="804" dy="19">the daemon whitelist, one lock per root.</tspan></text>
-  <text x="804" y="477" font-size="15" class="strong">Eleven off-card values</text>
-  <text x="804" y="500" class="copy">Timeouts, buffers, endpoint, remote <tspan x="804" dy="19">embedding and root approval live in </tspan><tspan x="804" dy="19">config: and need a restart.</tspan></text>
+  <text x="804" y="477" font-size="15" class="strong">Twelve off-card values</text>
+  <text x="804" y="500" class="copy">Timeouts, buffers, endpoint, remote <tspan x="804" dy="19">embedding, root approval and experimental </tspan><tspan x="804" dy="19">HEAD stay in config:; restart to apply.</tspan></text>
   <path d="M805 572v48" fill="none" stroke="#2dd4bf" stroke-opacity=".4" stroke-width="2" stroke-linecap="round"/><text x="818" y="589" font-size="13" class="muted">Seven fields tune retrieval only; <tspan x="818" dy="19">the deployment boundary is next.</tspan></text>
   <text x="590" y="694" text-anchor="middle" font-size="13" class="muted">Settings are read on the next call; Rebuild is an action, and an embedding change requires it.</text>
 </svg>

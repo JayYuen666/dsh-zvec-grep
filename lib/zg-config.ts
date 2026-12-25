@@ -128,8 +128,8 @@ export function zgEnv(
 
 export function readDefaultEmbedding(config: ZgDeployConfig): string {
   const raw = config.defaultEmbedding.get();
-  // 域是内置候选全集加形如 http/<名称> 的自定义远程模型（定义住在 zg 全局 config.json）；
-  // 远程类引用能否真正使用仍由命令构造期的 allowRemoteEmbedding 判，这里只挡明显非法值。
+  // 这里只做已保存值的语法与内置引用识别，保留兼容旧配置中的 HEAD/http 字符串。
+  // 它不是运行时授权：命令构造仍要求解析后的模型目录、allowRemoteEmbedding 与实验开关。
   if (typeof raw === "string" && (isKnownEmbedding(raw) || isCustomHttpEmbedding(raw))) {
     return raw.trim();
   }

@@ -56,7 +56,8 @@ process.exitCode = await gatesCli({
     {
       pattern: "pnpm-lock.yaml",
       checkedBy: "lockfile 门（重跑 pnpm install --lockfile-only 并比对摘要）",
-      reason: "oxfmt 内置忽略它，格式由 pnpm 自己决定；内容漂移由锁文件门判红",
+      reason:
+        "oxfmt 内置忽略它，格式由 pnpm 自己决定；0.2.1 移除本仓未直接导入的 @deepseek-ai/dsh-fs-patch peer/dev 声明，锁文件由 pnpm install --lockfile-only 重算，仍作为共享依赖的传递依赖存在",
     },
   ],
 });

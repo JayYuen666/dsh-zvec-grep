@@ -6,6 +6,6 @@
 
 ![设置卡七字段三组：检索默认、search-first 门、传输；右侧是读法与卡外说明。](images/settings-card.zh.svg)
 
-![十一项部署值分三组：时间与缓冲、进程与端点、远程与审批；另有三道外部前提。](images/deployment-boundary.zh.svg)
+![十二项部署值分三组：时间与缓冲、进程与端点、远程、审批与实验 HEAD 开关；另有三道外部前提。](images/deployment-boundary.zh.svg)
 
 问题与 PR：https://github.com/JayYuen666/dsh-zvec-grep/issues

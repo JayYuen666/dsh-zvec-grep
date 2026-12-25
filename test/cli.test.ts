@@ -18,7 +18,11 @@ import {
 } from "../lib/cli.ts";
 import type { BuiltCommand } from "../lib/cli.ts";
 // 默认 embedding 用 lib 侧那份常量：本地再抄一份字面量，改名时不会有任何门红。
-import { DEFAULT_EMBEDDING } from "../lib/embedding-catalog.ts";
+import {
+  DEFAULT_EMBEDDING,
+  RELEASED_BASELINE_EMBEDDING_CATALOG,
+  resolveEmbeddingCatalog,
+} from "../lib/embedding-catalog.ts";
 import { NO_ZG_CAPABILITIES } from "../lib/zg-capabilities.ts";
 import type { ZgCapabilities } from "../lib/zg-capabilities.ts";
 import {
@@ -45,6 +49,11 @@ const AFTER_2024 = "2024-01-01";
 const EXTERNAL_INDEX_DIR = "/store/idx";
 const CUSTOM_HTTP_REF = "http/private";
 const EVIL_HTTP_REF = "evil/http://attacker/x";
+const QWEN_VL_REFERENCE = "qwen/qwen3-vl-embedding";
+const EXPERIMENTAL_HTTP_CATALOG = resolveEmbeddingCatalog({
+  version: { major: 0, minor: 3, patch: 1 },
+  experimentalHeadCli: true,
+});
 
 describe("shq（POSIX 单引号转义）", () => {
   it("普通字符串原样包单引号", () => {
@@ -1109,14 +1118,64 @@ describe("自定义 http/<名称> 远程 embedding 引用", () => {
       { root: "/ws", embedding: CUSTOM_HTTP_REF },
       DEFAULT_EMBEDDING,
       zhMessages,
-      { mode: "auto", allowRemote: true },
+      {
+        mode: "auto",
+        allowRemote: true,
+        embeddingCatalog: EXPERIMENTAL_HTTP_CATALOG,
+      },
     ).command;
     assert.ok(explicit.includes("--embedding 'http/private' --allow-remote"), explicit);
     const asDefault = buildIndexCommand({ root: "/ws" }, CUSTOM_HTTP_REF, zhMessages, {
       mode: "auto",
       allowRemote: true,
+      embeddingCatalog: EXPERIMENTAL_HTTP_CATALOG,
     }).command;
     assert.ok(asDefault.includes("--embedding 'http/private' --allow-remote"), asDefault);
+
+    assert.throws(
+      () =>
+        buildIndexCommand(
+          { root: "/ws", embedding: "local/not-a-known-model" },
+          DEFAULT_EMBEDDING,
+          zhMessages,
+          {
+            mode: "auto",
+            allowRemote: true,
+            embeddingCatalog: EXPERIMENTAL_HTTP_CATALOG,
+          },
+        ),
+      /http\/<name>/u,
+    );
+  });
+
+  it("没有运行时证据或显式实验目录时，即使远程授权打开也拒绝 HTTP 与 HEAD-only 模型", () => {
+    assert.throws(
+      () =>
+        buildIndexCommand(
+          { root: "/ws", embedding: CUSTOM_HTTP_REF },
+          DEFAULT_EMBEDDING,
+          zhMessages,
+          { mode: "auto", allowRemote: true },
+        ),
+      /不在当前 zg 实际提供的模型目录/u,
+    );
+    assert.throws(
+      () =>
+        buildIndexCommand(
+          { root: "/ws", embedding: "qwen/qwen3.7-text-embedding-flash" },
+          DEFAULT_EMBEDDING,
+          zhMessages,
+          { mode: "auto", allowRemote: true },
+        ),
+      /不在当前 zg 实际提供的模型目录/u,
+    );
+    const baseline = buildIndexCommand(
+      { root: "/ws", embedding: QWEN_VL_REFERENCE },
+      DEFAULT_EMBEDDING,
+      zhMessages,
+      { mode: "auto", allowRemote: true },
+    ).command;
+    assert.ok(baseline.includes(`--embedding '${QWEN_VL_REFERENCE}' --allow-remote`), baseline);
   });
 
   it("allowRemote=false 时拒绝并指向部署开关；形状非法者即使开放也不放行", () => {
@@ -1184,7 +1243,7 @@ describe("buildRelationshipCommand（0.3.1 --callers / --callees）", () => {
     assert.ok(relation.command.includes(String.raw`-- '-danger'\''name' '/ws'`), relation.command);
   });
 
-  it("symbol 必填、trim、类型与长度上限（1-256）都在构造期校验", () => {
+  it("symbol 必填、trim、类型与长度上限（1-1024 个码位）都在构造期校验", () => {
     assert.throws(
       () => buildRelationshipCommand({ root: "/ws" }, zhMessages, "callers"),
       /symbol 必填/u,
@@ -1212,6 +1271,13 @@ describe("buildRelationshipCommand（0.3.1 --callers / --callees）", () => {
       "callers",
     );
     assert.ok(max.command.includes(`'${"x".repeat(MAX_SYMBOL_CHARS)}'`));
+    const astralSymbol = "😀".repeat(MAX_SYMBOL_CHARS);
+    const astral = buildRelationshipCommand(
+      { root: "/ws", symbol: astralSymbol },
+      zhMessages,
+      "callers",
+    );
+    assert.ok(astral.command.includes(`'${astralSymbol}'`));
   });
 
   it("limit / globs / root 沿用同一套校验与错误文案", () => {
@@ -1615,5 +1681,137 @@ describe("入参类型与规模上限（harness 不校验工具入参，全部�
     assert.ok(command.includes("--max-depth 3"));
     assert.ok(command.includes("--max-filesize 1024"));
     assert.ok(command.includes("--embedding-concurrency 2"));
+  });
+});
+
+describe("未发布 HEAD 能力的命令拼装（实验开关在宿主侧控制是否暴露）", () => {
+  it("--rev 只进入 rg 穷举与文件发现通道，并且位于 --rg 之后", () => {
+    const exhaustive = buildSearchCommand(
+      { root: "/ws", query: "foo", rg: true, revision: "HEAD~1" },
+      zhMessages,
+      DEFAULT_CLIENT_MODE,
+      "exhaustive",
+    ).command;
+    assert.ok(exhaustive.startsWith("zg --rg --rev 'HEAD~1' "), exhaustive);
+
+    const files = buildSearchCommand(
+      { root: "/ws", files: true, revision: "feature/branch" },
+      zhMessages,
+      DEFAULT_CLIENT_MODE,
+      "files",
+    ).command;
+    assert.ok(files.startsWith("zg --rg --rev 'feature/branch' --files"), files);
+  });
+
+  it("索引语义检索不接受 --rev，避免把 Git 修订传给向量查询", () => {
+    assert.throws(
+      () => buildSearchCommand({ root: "/ws", query: "foo", revision: "HEAD~1" }, zhMessages),
+      /revision（--rev）只能用于穷举|文件发现/u,
+    );
+  });
+
+  it("图片扫描使用 require-equals 形式；非法枚举在命令构造前拒绝", () => {
+    const auto = buildIndexCommand(
+      { root: "/ws", imageScan: "auto" },
+      DEFAULT_EMBEDDING,
+      zhMessages,
+    ).command;
+    assert.ok(auto.includes("--image=auto"), auto);
+
+    const enabled = buildIndexCommand(
+      { root: "/ws", imageScan: true },
+      DEFAULT_EMBEDDING,
+      zhMessages,
+    ).command;
+    assert.ok(enabled.includes("--image=true"), enabled);
+
+    assert.throws(
+      () => buildIndexCommand({ root: "/ws", imageScan: "yes" }, DEFAULT_EMBEDDING, zhMessages),
+      /imageScan 只接受 auto、true、false/u,
+    );
+  });
+
+  it("图片专用 embedding 作为重复 --embedding image=<模型> 发送，并沿用远程授权", () => {
+    const { command } = buildIndexCommand(
+      {
+        root: "/ws",
+        imageEmbedding: QWEN_VL_REFERENCE,
+      },
+      DEFAULT_EMBEDDING,
+      zhMessages,
+      { allowRemote: true },
+    );
+    assert.ok(
+      command.includes(
+        "--embedding 'local/qwen3-embedding-0.6b' " +
+          `--embedding 'image=${QWEN_VL_REFERENCE}' --allow-remote`,
+      ),
+      command,
+    );
+
+    assert.throws(
+      () =>
+        buildIndexCommand(
+          { root: "/ws", imageEmbedding: QWEN_VL_REFERENCE },
+          DEFAULT_EMBEDDING,
+          zhMessages,
+        ),
+      /allowRemoteEmbedding/u,
+    );
+  });
+
+  it("当前目录没有的 HEAD-only 模型即使远程授权也不拼成 zg 参数", () => {
+    const localHeadOnly = "local/embeddinggemma-2";
+    const remoteHeadOnly = "qwen/qwen3.7-text-embedding-flash";
+
+    assert.throws(
+      () =>
+        buildIndexCommand(
+          { root: "/ws", embedding: localHeadOnly },
+          DEFAULT_EMBEDDING,
+          zhMessages,
+          { embeddingCatalog: RELEASED_BASELINE_EMBEDDING_CATALOG },
+        ),
+      /不在当前 zg 实际提供的模型目录/u,
+    );
+    assert.throws(
+      () =>
+        buildIndexCommand(
+          { root: "/ws", embedding: remoteHeadOnly },
+          DEFAULT_EMBEDDING,
+          zhMessages,
+          {
+            allowRemote: true,
+            embeddingCatalog: RELEASED_BASELINE_EMBEDDING_CATALOG,
+          },
+        ),
+      /不在当前 zg 实际提供的模型目录/u,
+    );
+  });
+
+  it("zg --find-definition 支持 preview，缺省不发送该旗标；非法 preview 拒绝", () => {
+    const defaultPreview = buildRelationshipCommand(
+      { root: "/ws", symbol: "foo" },
+      zhMessages,
+      "definitions",
+    ).command;
+    assert.equal(defaultPreview, "zg --find-definition --limit 20 --mode auto -- 'foo' '/ws'");
+
+    const signatures = buildRelationshipCommand(
+      { root: "/ws", symbol: "foo", preview: "signatures" },
+      zhMessages,
+      "definitions",
+    ).command;
+    assert.ok(signatures.includes("--preview signatures"), signatures);
+
+    assert.throws(
+      () =>
+        buildRelationshipCommand(
+          { root: "/ws", symbol: "foo", preview: "fuller" },
+          zhMessages,
+          "definitions",
+        ),
+      /preview 只接受 short、signatures、full/u,
+    );
   });
 });

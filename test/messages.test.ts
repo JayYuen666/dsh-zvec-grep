@@ -162,7 +162,7 @@ describe("0.3.1 关系查询与图索引文案", () => {
       );
       assert.match(dict.graphDescription, /rebuild=true/u, `${label}.graphDescription`);
       assert.match(dict.symbolRequired, /symbol/u, `${label}.symbolRequired`);
-      assert.match(dict.symbolDescription, /256/u, `${label}.symbolDescription`);
+      assert.match(dict.symbolDescription, /1024/u, `${label}.symbolDescription`);
       assert.match(
         dict.relationshipLimitDescription,
         /20/u,
