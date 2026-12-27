@@ -16,7 +16,8 @@ const repoRoot = path.resolve(import.meta.dirname, "..");
 process.exitCode = await gatesCli({
   repoRoot,
   parseAst,
-  // 构建入口：build-client.mjs 直接 import src/client-styles.ts（及它引用的图标常量）。
+  // 客户端构建入口：build-client.mjs 经 shared 的构建器打包 src/client-entry.ts；
+  // 脚本自身也纳入 AST 依赖面扫描。
   entries: ["host.ts", "src/client-entry.ts", "build-client.mjs"],
   assemblyFiles: ["host.ts", "cordis.patch.yml"],
   orphanRoots: ["lib", "src"],

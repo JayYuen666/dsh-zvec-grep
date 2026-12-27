@@ -403,9 +403,9 @@ export interface Host {
 /**
  * 测试用的本地 embedding（测试全套都用它）。
  *
- * 为什么不用设置卡里那个默认值（local/qwen3-embedding-0.6b，GGUF、百 MB 起）：并行跑全套用例时，
- * 多个 zg 子进程同时加载那个权重会把机器内存压空（实测会出现 zg 加载失败）。
- * potion-code-16m-v2 是几十 MB 的 model2vec，几个并发子进程也细尽。默认 embedding 本身另有一条
+ * 为什么不用设置卡里那个默认值（local/qwen3-embedding-0.6b，GGUF 权重）：并行跑全套用例时，
+ * 多个 zg 子进程同时加载较大的权重会增加内存压力，可能出现加载失败。
+ * potion-code-16m-v2 是较小的 model2vec 权重，多个并发子进程的内存占用更低。默认 embedding 本身另有一条
  * 不起进程的断言（只看命令行里的“--embedding <默认值>”），见 tools-real.test.ts。
  */
 export const TEST_EMBEDDING = "local/potion-code-16m-v2";

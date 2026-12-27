@@ -1,5 +1,5 @@
 // lib/daemon-args.ts 的单元测试：SearchArgs → zvec_grep_search MCP 参数的映射纪律。
-// 期望值独立写明（按 0.3.0 zvec_grep_search 的 inputSchema 现量），不从被测函数派生。
+// 期望值独立写明（按 zvec_grep_search 的输入契约现量），不从被测函数派生。
 import { describe, it } from "vitest";
 import assert from "node:assert/strict";
 import { daemonSearchArgs } from "../lib/daemon-args.ts";

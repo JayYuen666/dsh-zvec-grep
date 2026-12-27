@@ -113,8 +113,8 @@ const base = definePackageConfig({
   test: {
     ...(excludedTestFiles.length === 0 ? {} : { exclude: excludedTestFiles }),
     // 真 zg 在场时串行跑文件：integration / e2e 会各起真宿主与真 zg 子进程，
-    // 共享同一份 ~/.zvec-grep daemon 与 CPU；54 个文件并发时 macOS runner 上
-    // 一次重建会超过用例的 60s 落定预算，红出来的是「作业没落定」而不是代码错。
+    // 共享同一份 ~/.zvec-grep daemon 与 CPU；并发执行会让部分重建超过落定预算，
+    // 红出来的是「作业没落定」而不是代码错。
     ...(zgOnPath() ? { fileParallelism: false } : {}),
   },
 });

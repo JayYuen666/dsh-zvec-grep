@@ -283,7 +283,7 @@
     <g class="copy" font-size="12.5">
       <text x="36" y="84">auto: ready daemon → server, else CLI</text>
       <text x="36" y="110">mcp mode self-starts zg --server on</text>
-      <text x="36" y="136">random token persisted 0600, Bearer</text>
+      <text x="36" y="136">token via env; default file 0600, Bearer</text>
     </g>
 
     <rect x="18" y="166" width="176" height="30" rx="15" class="tag" stroke="#2dd4bf"/>
@@ -319,5 +319,5 @@
   <rect x="56" y="632" width="1068" height="56" rx="14" class="panel-soft"/>
   <rect x="70" y="646" width="3" height="28" rx="1.5" fill="url(#dsh-radar-accent)"/>
   <text x="86" y="665" font-size="13.5"
-        class="copy">Local-first: the plugin writes only its daemon token (0600, removed on stop); credentials live in env names, never argv.</text>
+        class="copy">Local-first: only a plugin-managed token is written (0600, removed after successful stop); external TOKEN_FILE is read-only and never goes in argv.</text>
 </svg>

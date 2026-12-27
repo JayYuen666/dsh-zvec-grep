@@ -1519,7 +1519,7 @@ describe("检索追踪开关", () => {
   });
 });
 
-describe("传输模式（缺省自动，三条命令同源）", () => {
+describe("传输模式（缺省自动，检索、索引与状态同源）", () => {
   it("缺省值是自动模式", () => {
     assert.equal(DEFAULT_CLIENT_MODE, "auto");
     assert.equal(clientModeOf(undefined, zhMessages), "auto");
@@ -1539,7 +1539,7 @@ describe("传输模式（缺省自动，三条命令同源）", () => {
     assert.throws(() => clientModeOf(true, zhMessages), /传输模式非法/u);
   });
 
-  it("检索 / 索引 / 状态三条命令透传同一个模式", () => {
+  it("检索、索引（含删除重建）与状态命令透传同一个模式", () => {
     for (const mode of ["auto", "direct", "server"] as const) {
       const search = buildSearchCommand({ root: "/ws", query: "q" }, zhMessages, mode);
       const index = buildIndexCommand({ root: "/ws" }, DEFAULT_EMBEDDING, zhMessages, { mode });

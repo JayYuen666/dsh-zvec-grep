@@ -166,11 +166,13 @@ export interface IndexWriteRoutes {
    */
   indexCapabilities?: () => Promise<ZgCapabilities>;
   /**
-   * 传给 zg 子进程的追加环境变量（transport=mcp 自启 daemon 时是 ZVEC_GREP_SERVER_TOKEN）。
-   * 可选：缺席即不带（默认部署没有插件自启的 daemon，也就没有 token）。现取不存值——
-   * token 可能在本插件存活期间才生成（懒拉起那一拍）。
+   * 传给 zg 子进程的追加环境变量（ZVEC_GREP_SERVER_TOKEN 与显式
+   * ZVEC_GREP_SERVER_TOKEN_FILE）。可选：缺席即不带（没有可用凭据时的 CLI 回退）。
+   * 相对 token 文件按后台命令的工作目录解析；实现可以同步读取，也可以等待异步加载。
    */
-  daemonEnv?: () => Record<string, string> | undefined;
+  daemonEnv?: (
+    workdir?: string,
+  ) => Record<string, string> | undefined | Promise<Record<string, string> | undefined>;
 }
 
 /** 重建读取接口的全部依赖：起写操作那一层 + 白名单与就绪态两位只读取接口。 */
@@ -635,7 +637,7 @@ export async function spawnIndexWrite(
       capabilities,
       embeddingCatalog,
     });
-    const env = zgEnv(config, routes.daemonEnv?.());
+    const env = zgEnv(config, await routes.daemonEnv?.(built.workdir));
     // 注：后台路径显式带 onExpiry:'none' 取无界（0.1.7 起 bash-local resolve 缺省
     // 'kill'，不传就会被缺省 timeoutMs 杀掉），deadline 由下面宿主 timer 挂的 kill
     // 定时器兜底。stdoutMaxBytes 在 0.1.7 对每次 spawn 都生效（bash-local execute 把

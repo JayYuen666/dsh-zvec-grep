@@ -240,8 +240,10 @@ export const UI_MESSAGES: MessagesCatalog<UiMessages> = {
     panelReady: "就绪",
     panelNotReady: "未就绪",
     rebuildHint: "以当前默认模型重建：{embedding}；等价于 zg --index --rebuild。{roots}",
-    rootsNoteWith: "候选工作区来自本 daemon 已打开过的会话（服务端白名单）。",
-    rootsNoteEmpty: "尚无可选工作区：先在该工作区里开一个会话（任一次工具调用即登记）。",
+    rootsNoteWith:
+      "候选工作区是本 daemon 观测到的会话工作目录；用户对某次显式目录的确认仅对当次调用有效，不会进入该列表，也不会让后续调用免问。",
+    rootsNoteEmpty:
+      "尚无可选工作区：在该目录打开会话并发起一次工具调用后，登记的是该会话工作目录；仅确认过一次的其他目录不会出现在这里。",
     rebuildButton: "重建索引（动作，点击即执行）",
     rebuildRunning: "重建中…",
     rebuildDone: "重建完成",
@@ -327,9 +329,9 @@ export const UI_MESSAGES: MessagesCatalog<UiMessages> = {
     panelReady: "Ready",
     panelNotReady: "Not ready",
     rootsNoteWith:
-      "Candidates come from sessions this daemon already opened (server-side whitelist).",
+      "Candidates are session working directories this daemon has observed. A confirmation for an explicit directory applies to that call only: it is not added to this list and does not skip a prompt on a later call.",
     rootsNoteEmpty:
-      "No workspace to pick yet: open a session in that workspace first (any tool call registers it).",
+      "No workspace to pick yet: open a session in that directory and make a tool call; the session working directory is what gets registered. A directory confirmed for one call only does not appear here.",
     rebuildButton: "Rebuild index (action, runs on click)",
     rebuildRunning: "rebuilding…",
     rebuildDone: "rebuild finished",

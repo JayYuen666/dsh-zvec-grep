@@ -22,7 +22,7 @@ describe("索引探测：/private 前缀的两种拼写", () => {
   it("清单写的是解析过的 /private 前缀、调用方给的是未解析形式", () => {
     const dir = bareWs("private");
     mkdirSync(path.join(dir, ZG_INDEX_DIR), { recursive: true });
-    // 0.3.0 实测清单里的 recordedPath 是**解析过**的那一支（/private/tmp/…），而会话 cwd
+    // 清单里的 recordedPath 是解析过的那一支（/private/tmp/…），而会话 cwd
     // 通常是未解析形式。两边都再剥一次 /private 前缀再比，故两种写法都能对上。
     writeFileSync(
       path.join(dir, ZG_INDEX_DIR, ZG_MANIFEST_FILE),

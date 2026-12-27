@@ -194,8 +194,8 @@ describe("真实宿主：索引通道与 MCP 全回路（本机已缓存本地 e
         const tokenFile = tokenFilePath();
         assert.equal(await readPersistedToken(tokenFile), token, "自启 token 已持久化");
 
-        // 第二个实例：它先于自启创建，apply 时没有 token 文件；首次检索的 ensure 在
-        // daemon 就绪分支懒加载持久化 token，MCP 调用成功。
+        // 第二个实例启动时第一个宿主尚未创建 token 文件；apply 时的异步读取无果，
+        // 且失败结果不会缓存。首次检索的就绪探测会再次等待 token 加载，随后 MCP 鉴权成功。
         const reused = await second.call("zg_search", { query: "authService" }, second.agentOf(ws));
         assert.ok(!reused.isError, second.textOf(reused));
 

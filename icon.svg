@@ -1,1 +1,85 @@
-<svg width="36" height="36" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="#658EFF" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path fill="#54ECE7" d="M12.62 3.5a7 7 0 1 1 -5.24 0" opacity=".2" stroke="#54ECE7"/><path stroke="#658EFF" d="M12.62 3.5a7 7 0 1 1 -5.24 0"/><path stroke="#658EFF" d="m15 15 6 6"/></g></svg>
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  width="36"
+  height="36"
+  viewBox="0 0 24 24"
+  preserveAspectRatio="xMidYMid meet"
+  class="ui-search-lens"
+  fill="none"
+  color="#007F89"
+  stroke="#365FDB"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  role="img"
+  aria-label="搜索"
+  focusable="false"
+>
+  <title>搜索</title>
+
+  <style>
+    /* ==============================
+       自动适配系统深色模式
+       ============================== */
+    @media (prefers-color-scheme: dark) {
+      .ui-search-lens {
+        color: #5CE1D8;
+        stroke: #94B4FF;
+      }
+    }
+
+    /* ==============================
+       手动指定浅色模式
+       支持页面主题及 SVG 独立主题
+       ============================== */
+    html[data-theme="light"] .ui-search-lens:not([data-theme]),
+    .ui-search-lens[data-theme="light"] {
+      color: #007F89;
+      stroke: #365FDB;
+    }
+
+    /* ==============================
+       手动指定深色模式
+       支持页面主题及 SVG 独立主题
+       ============================== */
+    html[data-theme="dark"] .ui-search-lens:not([data-theme]),
+    .ui-search-lens[data-theme="dark"] {
+      color: #5CE1D8;
+      stroke: #94B4FF;
+    }
+
+    /* ==============================
+       系统高对比度模式
+       ============================== */
+    @media (forced-colors: active) {
+      .ui-search-lens circle,
+      .ui-search-lens path {
+        fill: none;
+        stroke: CanvasText;
+      }
+    }
+  </style>
+
+  <!-- 放大镜手柄 -->
+  <path
+    d="M15 15L21 21"
+  />
+
+  <!-- 放大镜主体：完整圆形、半透明镜片 -->
+  <circle
+    cx="10"
+    cy="10"
+    r="7"
+    fill="currentColor"
+    fill-opacity="0.12"
+  />
+
+  <!-- 镜片反光：增强视觉层次及辨识度 -->
+  <path
+    d="M6.5 10A3.5 3.5 0 0 1 10 6.5"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.4"
+    stroke-linecap="round"
+  />
+</svg>

@@ -12,7 +12,7 @@
   <a href="https://github.com/JayYuen666/dsh-zvec-grep/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/JayYuen666/dsh-zvec-grep/ci.yml?branch=main&style=flat-square&label=ci" alt="ci" /></a>
   <img src="https://img.shields.io/badge/license-MIT-4c1?style=flat-square" alt="MIT" />
   <img src="https://img.shields.io/badge/node-%5E24.22.3%20%7C%7C%20%3E%3D26.13.1-4c1?style=flat-square&logo=nodedotjs&logoColor=white" alt="node" />
-  <img src="https://img.shields.io/badge/dsh-%5E0.4.0--alpha.1-658EFF?style=flat-square" alt="dsh" />
+  <img src="https://img.shields.io/badge/dsh-%5E0.4.0--rc.1-658EFF?style=flat-square" alt="dsh" />
   <a href="https://github.com/deepseek-ai/deepseek-harness"><img src="https://img.shields.io/badge/powered_by_dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white" alt="powered by dsh" /></a>
 </p>
 
@@ -49,15 +49,15 @@ dsh plugin --profile web add @jayyuen66/dsh-zvec-grep
 卸载用 `dsh plugin --profile web remove @jayyuen66/dsh-zvec-grep`。包在公共 npm registry 上，不需要凭据，也不需要 scoped-registry 配置行。
 
 - **Node.js `^24.22.3 || >=26.13.1`**（24.x 线为 24.22.3 及以上，或 26.13.1 及以上；纯 ESM；`engines.node` 与宿主 Node 支持范围一致；宿主能否启动仍由宿主自己的 `engines.node` 决定）。
-- **宿主 `dsh` 在 `^0.4.0-alpha.1` 这条线上（含更晚的 `0.4.x`）。** 宿主读 `engines.dsh`（`^0.4.0-alpha.1`）且**单独决定**——该字段在场时兼容性先于 `peerDependencies` 判定，prerelease 参与比较。`0.4.x` 里不低于 `0.4.0-alpha.1` 的都通过宿主装载门；npm 的严格 peer 解析从 `^0.4.0-alpha.1` 起算。窗口外的宿主需要风险授权 `dsh plugin --profile <p> allow-version <pkg>@<ver> --dsh-version <确切版本> --accept-risk`。支持窗口是滚动的：本包在发布时把窗口内的每个已发布宿主版本逐版取证（判据是宿主 `--dump-config` 里本包的层行；设置卡与它的命名空间调用另在发布基线上全量取证一次），窗口滚动后重新取证，不把这一句里的版本号当长期承诺。
-- **`dependencies` 里只有 `@jayyuen66/dsh-plugin-shared` 与 `zod`**（后者走伞根 catalog，供设置卡的 strict codec 校验）。按值导入的宿主包落 peer（写同一条 `^0.4.0-alpha.1` 窗口）并在 devDependencies 同版钉版；仅作类型使用的 `@deepseek-ai/*` 会在构建期擦除、运行期服务由宿主注入，只在 devDependencies 钉版。peer 集合与 dev 精确版本由 `test/publish-manifest.test.ts` 钉着。按值导入的宿主包（schemastery、typert-protocol、dsh-error、atomic-write 与 shared 文本模块带来的 output-retention）缺一枚就是装载期 `ERR_MODULE_NOT_FOUND`。`@deepseek-ai/dsh-fs-patch` 是 `dsh-plugin-shared` 的普通运行期依赖，不再在本包 peer/dev 中重复声明；`fast-xml-parser` 仍保留在 `devDependencies`，shared 的 SVG 校验脚本会使用它。
+- **宿主 `dsh` 在 `^0.4.0-rc.1` 这条线上（含更晚的 `0.4.x`）。** 宿主读 `engines.dsh`（`^0.4.0-rc.1`）且**单独决定**——该字段在场时兼容性先于 `peerDependencies` 判定，prerelease 参与比较。`0.4.x` 里不低于 `0.4.0-rc.1` 的都通过宿主装载门；npm 的严格 peer 解析从 `^0.4.0-rc.1` 起算。窗口外的宿主需要风险授权 `dsh plugin --profile <p> allow-version <pkg>@<ver> --dsh-version <确切版本> --accept-risk`。支持窗口是滚动的：本包在发布时把窗口内的每个已发布宿主版本逐版取证（判据是宿主 `--dump-config` 里本包的层行；设置卡与它的命名空间调用另在发布基线上全量取证一次），窗口滚动后重新取证，不把这一句里的版本号当长期承诺。
+- **`dependencies` 里只有 `@jayyuen66/dsh-plugin-shared` 与 `zod`**（后者走伞根 catalog，供设置卡的 strict codec 校验）。按值导入的宿主包落 peer（写同一条 `^0.4.0-rc.1` 窗口）并在 devDependencies 同版钉版；仅作类型使用的 `@deepseek-ai/*` 会在构建期擦除、运行期服务由宿主注入，只在 devDependencies 钉版。peer 集合与 dev 精确版本由 `test/publish-manifest.test.ts` 钉着。按值导入的宿主包（schemastery、typert-protocol、dsh-error、atomic-write 与 shared 文本模块带来的 output-retention）缺一枚就是装载期 `ERR_MODULE_NOT_FOUND`。`@deepseek-ai/dsh-fs-patch` 是 `dsh-plugin-shared` 的普通运行期依赖，不再在本包 peer/dev 中重复声明；`fast-xml-parser` 仍保留在 `devDependencies`，shared 的 SVG 校验脚本会使用它。
 - **随包发什么**：`host.js`、`client.js`、`cordis.patch.yml`、`icon.svg`、两份 README、`CHANGELOG.md`、`THIRD_PARTY_NOTICES.md`、`locale/` 与 `docs/`；产物由 `prepack` 现产，不入库。
 
 ### <img src="https://api.iconify.design/lucide/arrow-down-to-line.svg?color=%23658EFF&height=22" height="22" width="22" align="absmiddle" alt="" /> shared 的版本下限
 
 如果你的 profile 用 pnpm `overrides` 把 `@jayyuen66/dsh-plugin-shared` 钉在某个版本，那个值必须不低于本包声明的版本。钉得更低就会装到一份缺少运行期所导入名字的产物，宿主起来时报 `N entries did not activate` 加 `does not provide an export named ...`——包装得上、永远不加载，单仓 CI 看不见。
 
-bundle 顺序也会影响这件事：alpha.3 起，多个 bundle 插入同名 `dsh-plugin-shared` 行时，由 `dsh.profile.bundles` 里最靠前且声明该依赖的 bundle 决定加载哪份，但不要依赖哪一次插入最终生效——请让每一份被插入的副本都不低于本包声明的版本，混装新旧插件时先统一升级。本包声明 `^0.3.8`：客户端样式表（`meta.stylesheets`）与 `ProgressBar` 不在 `0.3.1` 里，保存回路的 `useInvalidFields.clear({ guard })` 不在 `0.3.2` 里，本包 `scripts/gates.mjs` 用的 `./tool/gates` 不在 `0.3.3` 里，那条入口承载的基线只读导出不在 `0.3.4` 里，`./client` 的 `remoteServiceKey` 也不在 `0.3.7` 里，不要把范围往下调——那会静默丢掉设置卡样式、在途保存的守卫、门禁基线面或远程服务键。发布与单仓 CI 请以 `0.3.8` 作为实际下限。shared `0.3.8` 已发布，伞根 catalog 现为 `^0.3.8`，`verify:published` 也能解析到所需副本。
+bundle 顺序也会影响这件事：alpha.3 起，多个 bundle 插入同名 `dsh-plugin-shared` 行时，由 `dsh.profile.bundles` 里最靠前且声明该依赖的 bundle 决定加载哪份，但不要依赖哪一次插入最终生效——请让每一份被插入的副本都不低于本包声明的版本，混装新旧插件时先统一升级。本包声明 `^0.3.10`：客户端样式表（`meta.stylesheets`）与 `ProgressBar` 不在 `0.3.1` 里，保存回路的 `useInvalidFields.clear({ guard })` 不在 `0.3.2` 里，本包 `scripts/gates.mjs` 用的 `./tool/gates` 不在 `0.3.3` 里，那条入口承载的基线只读导出不在 `0.3.4` 里，`./client` 的 `remoteServiceKey` 不在 `0.3.7` 里，宿主 `0.4.0-rc.1` 线从 `0.3.10` 起对齐，不要把范围往下调——那会静默丢掉设置卡样式、在途保存的守卫、门禁基线面或远程服务键。发布与单仓 CI 请以 `0.3.10` 作为实际下限。shared `0.3.10` 已发布，伞根 catalog 现为 `^0.3.10`，`verify:published` 也能解析到所需副本。
 
 ## <img src="https://api.iconify.design/lucide/circle-check.svg?color=%23658EFF&height=22" height="22" width="22" align="absmiddle" alt="" /> 确认它真的在工作
 
@@ -71,10 +71,12 @@ bundle 顺序也会影响这件事：alpha.3 起，多个 bundle 插入同名 `d
 
 - **没有自有 HTTP 路由。** 卡片的数据那一栏是官方 Typert Remote 命名空间 `zvecGrepRebuild`，经宿主 `/api` 网关；认证、Host / DNS 重绑定 / Origin判据与请求体上限都归网关。
 - **没有 CLI 子命令。** `dsh zvec-grep …` 不存在。
-- **守护进程生命周期按传输档区分。** `transport=auto` / `cli` 不主动拉起 daemon（`auto` 只在探测到就绪时走 MCP）；`transport=mcp` 会自启一个带随机 token 的 daemon（`zg --server on`，回环 7999），同一枚 token 既作 MCP Bearer、也经 env 喂给所有 CLI 子进程；插件卸载时用它停掉自己拉起的那一个。用户自启的 daemon（默认无鉴权）本包只读就绪态，绝不停。
+- **守护进程生命周期按传输档区分。** `transport=auto` / `cli` 不主动拉起 daemon（`auto` 只在探测到就绪时走 MCP）；`transport=mcp` 会自启一个带随机 token 的 daemon（`zg --server on`，回环 7999），同一枚 token 既作 MCP Bearer、也经 env 喂给需要鉴权的业务 CLI 子进程；插件卸载时用它停掉自己拉起的那一个。插件加载时会异步只读当前凭据来源，首次探活、需要鉴权的业务 CLI 子进程、后台索引和 MCP 调用会等待该读取，或在构造环境时同步兜底读盘；因此外部已启动的鉴权 daemon 不需要等插件自启或第一次 `zg_search` 才能认证。只读的 `zg --version` 与 `zg --help` 探测只使用已载入内存的 token，内存无 token 时不额外读文件或附加凭据。用户自启的 daemon（默认无鉴权）本包只读就绪态，绝不停。
+- **凭据优先级与 zg 0.3.1 的 Rust 命令路径一致。** 环境中存在 `ZVEC_GREP_SERVER_TOKEN` 时，即使值为空字符串，也优先使用该直接 token；否则读取 `ZVEC_GREP_SERVER_TOKEN_FILE`；两者都未设置时，才读取插件自管的 `<ZVEC_GREP_HOME 或 ~/.zvec-grep>/dsh-zvec-grep.token`。直接 token 存在时，插件不会用文件内容覆盖它；配置了显式 token 文件时，原始文件路径会随 CLI、后台索引和 `zg --server on` 子进程显式转发，因为官方子进程环境会剔除名称含 `TOKEN` 的继承变量。
+- **外部 token 文件只读且不归插件清理。** `ZVEC_GREP_SERVER_TOKEN_FILE` 可以放在含空格的路径；插件只读取其内容用于 HTTP/MCP 鉴权，不写入、不删除、不重建，也不会停止使用该文件启动的外部 daemon。文件缺失、不可读或 token 长度/字符不合法时，插件的 HTTP/MCP 探测按无凭据处理并继续既有 fail-open 路径；转发给 zg 的原路径仍保留，zg 自身对显式 token 文件的读取或校验错误由原生命令报错。转发给 zg 的原始相对路径由对应子进程按该次业务命令的工作目录解析；插件首次成功读取的 token 会按来源缓存，切换业务工作目录且相对文件指向不同内容时，跨工作区配置应使用绝对路径。卡片全局探活没有具体检索根，相对路径按插件进程当前工作目录解析。
+- **插件自管 token 文件的损坏重建只发生在认领时。** `transport=mcp` 且插件需要自行启动 daemon 时，若默认文件存在但内容不符合 zg 的 token 规则，`claimPersistedToken` 会删除损坏文件并原子写入新 token；加载期只读、业务 CLI 同步兜底和卸载清理都不会删除这个文件。停 daemon 成功后，插件只清理自己认领并创建的默认 token 文件。合法外部 token 与插件自启 token 共用同一路径时，外部启动的 daemon 可直接被认证。写到磁盘的其余内容都是 zg 的事：检索根下的 `.zvec-grep/` 索引与清单、zg 的全局 home `~/.zvec-grep`（config / 锁 / 模型）、以及按 `hfEndpoint` 下载的 embedding 权重缓存。
 - **不依赖 ripgrep。** rg 只出现在检查判据里。
-- **只写一个文件，且只服务自启的 daemon。** `transport=mcp` 的 token 持久化在 `<ZVEC_GREP_HOME 或 ~/.zvec-grep>/dsh-zvec-grep.token`（0600），供重启后重新认证；停 daemon 成功后删除。写到磁盘的其余内容都是 zg 的事：检索根下的 `.zvec-grep/` 索引与清单、zg 的全局 home `~/.zvec-grep`（config / 锁 / 模型）、以及按 `hfEndpoint` 下载的 embedding 权重缓存。
-- 必需的宿主服务：settings / shell / tools / systemPrompt / timer（全在 `inject` 里）。宿主 `jobs` 服务可选——没有它时重建路径拒绝且不 spawn，五枚工具照常工作。
+- 必需的宿主服务：settings / shell / tools / systemPrompt / std:timer（全在 `inject` 里）。宿主 `jobs` 服务可选——没有它时重建路径拒绝且不 spawn，五枚工具照常工作。
 
 ## <img src="https://api.iconify.design/lucide/plug.svg?color=%23658EFF&height=22" height="22" width="22" align="absmiddle" alt="" /> 在 dsh 里启用
 
@@ -88,7 +90,7 @@ bundle 顺序也会影响这件事：alpha.3 起，多个 bundle 插入同名 `d
 
 ## <img src="https://api.iconify.design/lucide/search.svg?color=%23658EFF&height=22" height="22" width="22" align="absmiddle" alt="" /> 提供给模型的工具
 
-输出为纯文本；超时 5 分钟（search / callers / callees）/ 10 分钟（index）/ 60 秒（status）；stdout 上限 400000 字节，超限截尾并提示。沙箱 runner 失败、策略拒绝与 zg 自身失败分开归因；结果可能不完整时显式打标。`root` 必须是字符串，构造出的命令按 UTF-8 字节（不是码元）封顶：非字符串的 root 与超长命令直接拒绝，不会回落到会话的工作目录，也不会撞上内核参数上限。`limit` 越出 1-50 同样直接拒绝并点名区间，不会静默钳制——钳过的少结果会被模型当成这次检索的事实；省略则用默认值。
+输出为纯文本；超时 5 分钟（search / callers / callees）/ 10 分钟（index）/ 60 秒（status）；stdout 上限 400000 字节，超限截尾并提示。沙箱 runner 失败、策略拒绝与 zg 自身失败分开归因；结果可能不完整时显式打标。`root` 必须是字符串，构造出的命令按 UTF-8 字节（不是码元）封顶：非字符串的 root 与超长命令直接拒绝，不会回落到会话的工作目录，也不会撞上内核参数上限。`zg_search`、`zg_callers`、`zg_callees` 的参数说明都写明 `1-50` 区间。当前 dsh 工具 JSON Schema 子集不支持数值 `minimum`/`maximum` 关键字，因此强制边界是执行前校验，越界会直接拒绝并点名区间，不会静默钳制——钳过的少结果会被模型当成这次检索的事实；省略则用默认值。
 
 ### zg_search
 
@@ -102,7 +104,7 @@ bundle 顺序也会影响这件事：alpha.3 起，多个 bundle 插入同名 `d
 
 - 0.3.1 新增的符号关系查询：`zg_callers` 返回已知符号的入向调用点（调用方定义与调用文件位置），`zg_callees` 返回出向调用点（被调用方定义与调用文件位置）。模型应先从 `zg_search` 等渠道拿到确切符号名再查关系；空结果不证明关系不存在。
 - `symbol` 必填，trim 后 1–1024 个 Unicode 字符（`MAX_SYMBOL_CHARS=1024`，按码位计数，同 zg 的 `chars().count()`）；`root` 可省略，规则同其他工具。命令形状固定为 `zg --callers|--callees --limit N [--glob x]... [--iglob y]... --mode <mode> -- '<symbol>' '<root>'`：所有旗标在 `--` 之前，符号与根路径在其后，避免 `-` 开头的符号被 clap 当成选项。打开 `experimentalHeadCli` 后，`zg_definitions` 对应 HEAD 的 `zg --find-definition`，并接受 `preview=short|signatures|full`；缺省为 `short`。
-- `limit` 省略默认 20（`DEFAULT_RELATIONSHIP_LIMIT`），合法区间 1–50；`globs` / `insensitiveGlobs` 过滤规则同 zg_search 的 path filter。恒走 CLI 通道，不发放 grep/rg 配额，`indexFiles` / `globs` 等路径不适用。
+- `limit` 省略默认 20（`DEFAULT_RELATIONSHIP_LIMIT`），参数说明写明合法区间 1–50，运行时同样拒绝越界值；`globs` / `insensitiveGlobs` 过滤规则同 zg_search 的 path filter。恒走 CLI 通道，不发放 grep/rg 配额，`indexFiles` / `globs` 等路径不适用。
 - 这些查询需要图索引：未建图索引时 zg 报 `ZG.ENGINE.UNSUPPORTED`（graph support is disabled）。只有用户授权时才用 `zg_index` 的 `graph=true` 开启，已有索引需同时 `rebuild=true`。
 
 ### zg_index
@@ -112,7 +114,7 @@ bundle 顺序也会影响这件事：alpha.3 起，多个 bundle 插入同名 `d
 - 扫描规则旗标 `hidden` / `noIgnore` / `nestedGit` / `follow` 为保存型三态：`true` 发无值旗标，`false` 显式发 `--hidden=false` / `--no-ignore=false` / `--nested-git=false` / `--follow=false` 清除已保存值，省略则保留已保存值（0.3.1 起 zg 的这些 CLI 旗标支持 `=true|false`）。
 - `background=true` 起 zg 进程、登记进官方作业注册表、挂超时回收后**立即交回作业号**。它与设置卡复用**同一个** spawn/登记/占位函数，同根占位跨两条入口互斥；没有作业注册表时**根本不起进程**。落定前该根的检索等待自动重试，期间门禁暂停。
 - 显式 embedding 走**按实际 zg 能力解析的构造期 allowlist**：zg 0.3.1 及更新版本会探测 `zg --help models`，版本未知或更旧时仅在实验开关打开时探测；帮助输出和失败结果都缓存 10 分钟。帮助可解析时以实际输出为准，否则使用已知版本能力表；没有更新版本或 `experimentalHeadCli` 时，回落目录是已发布 0.3.1 的 12 个本地模型与 3 个远程 `qwen/*` 模型。`local/embeddinggemma-2`、`qwen/qwen3.7-text-embedding-flash` 等 HEAD-only 条目不会作为 0.3.1 的新候选暴露，除非实际帮助、更新版本表或 `experimentalHeadCli` 证实其能力。`http/<名称>` 自定义模型（需先在 zg 全局 `~/.zvec-grep/config.json` 的 `models` 表中定义）还要求版本能力或 `experimentalHeadCli`，且 `allowRemoteEmbedding` 与 zg 侧授权仍然生效。低层命令构造器的默认目录同样是这 12+3 基线，而不是记录过的 HEAD 模型与 HTTP 引用静态超集；直接调用方必须传入运行时解析目录或显式实验目录。设置卡通过重建引导接口取得同一份目录；探测失败时回落 0.3.1 基线。已保存的 `http/...` 当前值仍会显示以避免下拉丢值，但不会成为新用户的可选条目；没有实际能力证据或实验授权时也不能执行。其余引用直接拒。切换 embedding 必须 `rebuild=true` 才生效。
-- 对齐未发布 zg HEAD 的新索引选项：`indexDir`（绝对路径，`--index-dir`，写入 zg 全局配置的 `workspaceStorage` 映射）、`ftsLang`（`--fts-lang`）、`ftsTokenizer`（`--fts-tokenizer`）、`ftsFilters`（字符串或数组，逗号拼接 `--fts-filter`；空数组发空串以清除基础过滤器）、`autoCodeFilter=false`（`--no-auto-code-filter`；`true` 省略旗标）、`ftsExtraParams`（纯 JSON 对象，`--fts-extra-params`；空对象清除）。插件探测 `zg --help index`（缓存 10 分钟）；请求了当前 zg 未声明的选项时在构造期点名缺失旗标拒绝；`drop=true` 把这些参数都按索引侧参数拒绝。search-first 门禁读取 zg 全局 `workspaceStorage` 映射定位外置索引清单。磁盘清单只要求达到本包识别的格式下限 `indexVersion >= 2`；某个索引是否过期、是否需要重建，以实际 `zg status` 输出为准（`indexVersion`/`index_version`、`rebuild required` 或上游版本不匹配错误），不按预发布 zg 版本号猜测。状态显示需要重建时，`zg_status` 结果会附带可执行的重建说明。
+- 对齐未发布 zg HEAD 的新索引选项：`indexDir`（绝对路径，`--index-dir`，写入 zg 全局配置的 `workspaceStorage` 映射）、`ftsLang`（`--fts-lang`）、`ftsTokenizer`（`--fts-tokenizer`）、`ftsFilters`（字符串或数组，逗号拼接 `--fts-filter`；空数组发空串以清除基础过滤器）、`autoCodeFilter=false`（`--no-auto-code-filter`；`true` 省略旗标）、`ftsExtraParams`（纯 JSON 对象，`--fts-extra-params`；空对象清除）。插件探测 `zg --help index`（缓存 10 分钟）；请求了当前 zg 未声明的选项时在构造期点名缺失旗标拒绝；`drop=true` 把这些参数都按索引侧参数拒绝。search-first 门禁读取 zg 全局 `workspaceStorage` 映射定位外置索引清单。磁盘清单只要求达到本包识别的格式下限 `indexVersion >= 2`；某个索引是否过期、是否需要重建，以实际 `zg status` 输出为准（`indexVersion`/`index_version`、`rebuild required` 或上游版本不匹配错误），不按预发布 zg 版本号猜测。zg 0.3.1 对旧 `manifestVersion: 1` 索引可能只在普通状态中标记 `rebuild required` 而不输出版本号；`--debug`、索引检索或关系查询会暴露 `1 → 2` 的不兼容信息和重建命令。状态显示需要重建时，`zg_status` 结果会附带可执行的重建说明。
 - `resetPaths=true` 清掉继承来的文件选择设置、再叠加本次过滤项；与 `drop` 互斥（构造期直接拒）。
 - `drop=true` 与所有索引侧参数（过滤、rebuild、embedding、深度等）互斥：出现就点名拒绝，不会静默忽略；这时命令里只剩删除一件事。
 - `ignoreFiles` 的每一项都必须指向存在且当前进程可读的文件。不存在或读不了会在 zg 启动前拒绝；上游遇到这种路径会让整次索引失败，并把这棵树的索引状态弄坏。
@@ -121,6 +123,7 @@ bundle 顺序也会影响这件事：alpha.3 起，多个 bundle 插入同名 `d
 
 - root + checkReady，用于索引缺失/失败/取消后的诊断或显式看进度。报告覆盖 Coverage / Embedding / FTS / Storage 与 graph 支持状态；结果原样透传，不自行解析。
 - `checkReady=true`：报告照常打在 stdout、只用退出码表达就绪——未就绪是结论不是失败。报告原样交回并附一行说明；报告为空的非零退出仍按失败抛。
+- 对 0.2.x 旧清单（`manifestVersion: 1`），zg 0.3.1 的普通状态输出是 `Coverage Unavailable (rebuild required)` 且退出码为 0，不打印版本；加 `--debug` 后才给出 `unsupported index version 1; expected 2`。索引检索会输出固定的不兼容报告与 `zg --index --rebuild <root>`，关系查询则输出 `ZG.ENGINE.INDEX_INCOMPATIBLE` 和同样的重建帮助。插件保留 zg 原文，并追加等价的 `zg_index(..., rebuild=true)` 操作。
 - 同根正在重建时直接给重建投影，不启子进程。
 
 ### rg 开关
@@ -131,16 +134,16 @@ bundle 顺序也会影响这件事：alpha.3 起，多个 bundle 插入同名 `d
 ### root 判据
 
 - 五者的 root 都可省略（缺省=会话的活动工作目录：宿主服务在场且给出活值时用它，否则回落 `header.cwd`；`cd` 之后相对 root 仍按当前目录解析）。校验：以 `/` 开头的绝对路径、词典归一；空串/非字符串/NUL/相对路径/越界的 `..`、归一后为 `/` 都拒；目录不存在单报「root 目录不存在」，不冒成 spawn ENOENT。
-- 会话活动工作目录之外的 root 只有走共享判据（`judgeRoot`）的「祖先/后代」分支才放行，且每个过判据的 root 都登记进卡片重建所用的观测白名单。guard 与 execute 同一套判据——不会同一件事拒两遍、说法还不同。
+- 不是当前会话工作目录、也不是 daemon 已观测会话目录的 root，只有走共享判据（`judgeRoot`）的「祖先/后代」分支才放行。卡片重建所用的观测白名单只记录 `trackObservedRoot` 观测到的会话工作目录；对单次显式 root 调用的用户批准不写入白名单，下一次调用仍按同一判据判断，审批开关打开且满足询问条件时会再次询问。guard 与 execute 同一套判据——不会同一件事拒两遍、说法还不同。
 
 ## <img src="https://api.iconify.design/lucide/ban.svg?color=%23658EFF&height=22" height="22" width="22" align="absmiddle" alt="" /> search-first 门禁
 
 - **什么算检索**：bash/pwsh 命令串经引号/注释感知切词后，命令位上的 grep/egrep/fgrep/rg 与原生 grep 工具。`--help` / `--version`、`echo "grep x"`、commit message 不算。
 - **配额按「会话 × 索引根」**：每次成功 zg_search 重新武装 grepBudgetPerSearch 次、unlockWindowMin 分钟有效；索引根是 root 自身或含索引的最近祖先（最多上溯 8 层）。
 - **分片用根会话**（沿 `header.parentSession` 上溯到顶）：主代理与子代理**共享一份额度**。上溯降级不抛错——查不到父就停在已知的最后一跳，成环就停在首次重复前。
-- **步骤准入让路**：宿主提供 `toolSet` 且本步骤的视图不含 `zg_search` 时（受限子代理或条件工具步骤），grep/rg 不被拦——强迫模型去调一个本步骤调不动的工具是死路。不提供步骤准入的宿主沿用原判据。
-- **「含索引」= `<root>/.zvec-grep/manifest.json` 在盘上，*并且*解析得开**：`indexVersion` 为不小于 2 的整数（0.3.0 起实测为 2，旧 `manifestVersion: 1` 不算）、`sourceRoot.recordedPath` 与目标根归一后相等（macOS 两侧剥 `/private` 前缀）。只判目录名不够——它同时是 zg 的全局 home（`~/.zvec-grep`）；只判存在会把半截或外来的清单误判成有索引，把检索与门禁双向堵死。
-- 白名单/解锁表在内存里有界（64 根 / 256 分片），命中即触摸、先过期后 LRU 淘汰；白名单条目带一天有效期。
+- **步骤准入让路**：宿主提供 `toolStep` 且本步骤的视图不含 `zg_search` 时（受限子代理或条件工具步骤），grep/rg 不被拦——强迫模型去调一个本步骤调不动的工具是死路。不提供步骤准入的宿主沿用原判据。
+- **「含索引」= `<root>/.zvec-grep/manifest.json` 在盘上，*并且*解析得开**：`indexVersion` 为不小于 2 的整数（0.3.0 起实测为 2，旧 `manifestVersion: 1` 不算）、`sourceRoot.recordedPath` 与目标根归一后相等（macOS 两侧剥 `/private` 前缀）。只判目录名不够——它同时是 zg 的全局 home（`~/.zvec-grep`）；只判存在会把半截或外来的清单误判成有索引，把检索与门禁双向堵死。这里的“不算”是插件的可用索引路由判据，不表示 zg 已删除旧索引：zg 0.3.1 会把它标成需要重建；显式 `rg=false` 或关系查询会返回不兼容错误和重建命令。
+- 观测根白名单/解锁表在内存里有界（64 根 / 256 分片），命中即触摸、先过期后 LRU 淘汰；白名单条目带一天有效期。白名单只含本 daemon 观测到的会话工作目录，可来自同一进程内的其他会话；单次显式 root 调用的批准不产生白名单条目。
 - enforceSearchFirst=false 只关检查；confirm 与 root 兜底照旧。
 
 ## <img src="https://api.iconify.design/lucide/sliders-horizontal.svg?color=%23658EFF&height=22" height="22" width="22" align="absmiddle" alt="" /> 设置项
@@ -151,9 +154,9 @@ bundle 顺序也会影响这件事：alpha.3 起，多个 bundle 插入同名 `d
 
 **配额语义。** 每次成功读取索引的 `zg_search` 重新发放 `grepBudgetPerSearch` 次、`unlockWindowMin` 分钟有效的 grep/rg 配额，按「根会话 × 索引根」分片。穷举词法检索与文件清单不发放配额。同根重建期间，界内 grep/rg 临时放行且不消耗配额；本步骤准入不含 `zg_search` 时，门禁不强迫模型调用它。
 
-**传输与守护进程安全。** `transport=auto` 在 daemon 就绪时走 MCP，否则走 CLI；`cli` 永不主动启动 daemon；`mcp` 缺席时自启并持有 daemon，失败时不静默回退 CLI。默认端点是回环地址 `http://127.0.0.1:7999/mcp`；`clientMode` 另控 CLI 的 `--mode`。自启 daemon 的随机 token 以 0600 权限持久化，同时经 CLI 环境变量与 MCP Bearer 使用；用户自启的 daemon 只被探测，插件不会停掉它。
+**传输与守护进程安全。** `transport=auto` 在 daemon 就绪时走 MCP，否则走 CLI；`cli` 永不主动启动 daemon；`mcp` 缺席时自启并持有 daemon，失败时不静默回退 CLI。默认端点是回环地址 `http://127.0.0.1:7999/mcp`；`clientMode` 另控 CLI 的 `--mode`。凭据解析顺序为直接 `ZVEC_GREP_SERVER_TOKEN`、显式 `ZVEC_GREP_SERVER_TOKEN_FILE`、插件默认 token 文件。自启 daemon 的随机 token 以 0600 权限持久化，同时经 CLI 环境变量与 MCP Bearer 使用；外部启动且复用默认 token 文件、或通过 `ZVEC_GREP_SERVER_TOKEN_FILE` 指定凭据文件的 daemon，会在插件加载时被异步读回，首次 `zg_index`、`zg_search`、关系查询、状态查询和后台索引都会携带该 token，显式文件路径也会转发给 zg 子进程。只读版本与帮助探测不需要鉴权；token 尚未进入内存时，它们不会重新读文件。外部 token 文件缺失、不可读或形状不合法时，HTTP/MCP 探测按无 token 继续且不阻塞插件装载，文件本身不被删除或重建；只有插件自管默认文件在自行认领启动时遇到损坏内容，才会重建。用户自启的 daemon 只被探测，插件不会停掉它。
 
-**Rebuild 不是设置项。** 卡片经宿主网关调用 `zvecGrepRebuild.roots()`、`rebuild({ root })` 与 `status({ jobId })`。`rebuild` 交回 `jobId`（同根已有作业时交回 `reused: true`），`status` 轮询该作业。这条 Remote 路径不走工具准入，因此显式 root 审批不会触发；观测根白名单与同根锁负责约束。宿主没有作业注册表时明确拒绝且不启动进程。
+**Rebuild 不是设置项。** 卡片经宿主网关调用 `zvecGrepRebuild.roots()`、`rebuild({ root })` 与 `status({ jobId })`。`rebuild` 交回 `jobId`（同根已有作业时交回 `reused: true`），`status` 轮询该作业。这条 Remote 路径不走工具准入，因此显式 root 审批不会触发；观测根白名单与同根锁负责约束。对某次工具调用的 root 批准不会把该目录加入观测白名单，`roots()` 的候选只来自被观测的会话工作目录。宿主没有作业注册表时明确拒绝且不启动进程。
 
 另有**非 volatile 部署值**，共 12 枚不进卡片，`cordis.yml` 行 `config:` 是唯一改值入口：`searchTimeoutMs=300000`、`statusTimeoutMs=60000`、`indexTimeoutMs=600000`、`stdoutMaxBytes=400000`、`rebuildWaitMs=120000`、`clientMode=auto`、`daemonUrl=http://127.0.0.1:7999/mcp`、远程 embedding 三件套、`requireApprovalForExplicitRoot` 与 `experimentalHeadCli=false`。最后一枚开关暴露未发布 HEAD 命令面（`--rg --rev`、`--find-definition`、`--image`/`image=<模型>` 以及按版本放行的 HTTP 模型）；这些行为只按上游源码与提交核对，**未在随附的 zg 0.3.1 上完成运行时验证**，默认不进入工具 schema 与设置卡。卡片字段的优先级是卡片运行时值 > 行 config > `.default()`；仅部署值没有卡片层，优先级是行 config > `.default()`。
 
@@ -166,7 +169,7 @@ bundle 顺序也会影响这件事：alpha.3 起，多个 bundle 插入同名 `d
 
 ### 显式 root 前的确认
 
-`requireApprovalForExplicitRoot` 默认 `false`。打开后，显式给了 root、且要靠「祖先/后代」分支放行的调用会经 `tools/pre-execute` 与 `ctx.approval` 弹一次用户确认。会话工作区本身与已经观测过的 root 不问；非法或越界 root 照旧拒绝。`never` 预设会确定性拒绝，委派子代理被钉死 `never`，缺少审批服务时 fail-closed。这道确认**只加不减**：越界 root 即便「已批准」照旧被拒。
+`requireApprovalForExplicitRoot` 默认 `false`。打开后，显式给了 root、且要靠「祖先/后代」分支放行的调用会经 `tools/pre-execute` 与 `ctx.approval` 弹一次用户确认。会话工作区本身与 daemon 已观测的会话目录不问；非法或越界 root 照旧拒绝。批准只对当前这一次工具调用有效，不登记为白名单条目或可复用授权；下一次调用重新判断，满足询问条件时会再次确认。`never` 预设会确定性拒绝，委派子代理被钉死 `never`，缺少审批服务时 fail-closed。这道确认**只加不减**：它不扩大 root 可操作范围，越界 root 照旧被拒。
 
 ## <img src="https://api.iconify.design/lucide/cpu.svg?color=%23658EFF&height=22" height="22" width="22" align="absmiddle" alt="" /> 外部依赖
 
@@ -178,9 +181,9 @@ bundle 顺序也会影响这件事：alpha.3 起，多个 bundle 插入同名 `d
 ## <img src="https://api.iconify.design/lucide/server.svg?color=%23658EFF&height=22" height="22" width="22" align="absmiddle" alt="" /> 守护进程
 
 - direct 与 server 是**两种能力**，不是快慢之分：direct 每次查询都冷加载 embedding 模型；增量刷新（watcher）、`refresh=background` 与常驻模型池只在 server 模式下存在。上游对 `auto` 只做就绪探测、不拉起 daemon。
-- 本包的拉起策略跟 `transport` 走：`auto` / `cli` 不拉；`mcp` 档会自启一个带随机 token 的 daemon（`zg --server on`，监听 `daemonUrl` 的 host:port，默认回环 7999），同一枚 token 经 env 喂给所有 CLI 子进程、经 Bearer 喂给 MCP 调用；卸载时用同一枚 token 执行 `zg --server off` 停掉**自己拉起**的那一个。用户自启的 daemon（默认无鉴权）本包只读就绪态，不会停它。token 持久化在 `<ZVEC_GREP_HOME 或 ~/.zvec-grep>/dsh-zvec-grep.token`（0600）：崩溃/重启或另一宿主能读回同一枚，并发冷启动经 O_EXCL 认领收敛到一枚，不会互相覆盖。
+- 本包的拉起策略跟 `transport` 走：`auto` / `cli` 不拉；`mcp` 档会自启一个带随机 token 的 daemon（`zg --server on`，监听 `daemonUrl` 的 host:port，默认回环 7999），同一枚 token 经 env 喂给需要鉴权的业务 CLI 子进程、经 Bearer 喂给 MCP 调用；卸载时只使用当前仍持有的 token 执行 `zg --server off`，停掉**自己拉起**的那一个。用户自启的 daemon（默认无鉴权）本包只读就绪态，不会停它。直接 `ZVEC_GREP_SERVER_TOKEN` 优先于 `ZVEC_GREP_SERVER_TOKEN_FILE`，后者优先于插件默认文件；显式外部文件只读且不进入 O_EXCL 认领、损坏重建或卸载清理。插件自管文件位于 `<ZVEC_GREP_HOME 或 ~/.zvec-grep>/dsh-zvec-grep.token`（0600）：apply 时异步只读预热，首次探活和子进程 spawn 前共享同一个在途读取；崩溃/重启或另一宿主能读回同一枚，并发冷启动经 O_EXCL 认领收敛到一枚，合法文件不会被覆盖；仅认领路径会删除并重建损坏的默认文件。
 - **多个 agent 可以同时检索。** 同一宿主内的冷启动合并成一发 `zg --server on`；共用 `ZVEC_GREP_HOME` 的多个宿主共用同一个 daemon（上游 `instance.lock`，重复启动退 0 并回同一个 PID）。每个并发工具调用各用一条 MCP 会话——同一条 zg 会话一次只处理一个 `tools/call`——空闲会话复用，agent 之间不排队。只有索引重建会占工作区写锁；检索最多等它 `rebuildWaitMs`（这是唯一的有界等待，不是启动等待）。不同 `ZVEC_GREP_HOME` 是不同 daemon，需各自配 `daemonUrl` 端口。
-- 就绪态按 60 秒 TTL 缓存一次对 `daemonUrl` 的 MCP initialize 握手（裸 HTTP POST，内存里有 token 时带 Bearer；HTTP 200 + `mcp-session-id` = 就绪）的结果。网络错、超时或非 200（含 401——token 不匹配不算就绪）一律按未就绪统一处理，绝不外抛基础设施故障；据此统一处理 `refresh=background`，并在 `zg_status` 输出尾与卡片各回显一行。探测由 `roots()` 读取接口、`zg_status` 与 `backgroundSupportFor` 发出，且不经 shell 沙箱——PID-namespace 隔离下宿主 daemon 仍照常探到。
+- 就绪态按 60 秒 TTL 缓存一次对 `daemonUrl` 的 MCP initialize 握手（裸 HTTP POST，探测前已等待 token 加载并带 Bearer；HTTP 200 + `mcp-session-id` = 就绪）的结果。网络错、超时或非 200（含 401——token 不匹配或 token 文件路径不一致不算就绪）一律按未就绪统一处理，绝不外抛基础设施故障；据此统一处理 `refresh=background`，并在 `zg_status` 输出尾与卡片各回显一行。探测由 `roots()` 读取接口、`zg_status` 与 `backgroundSupportFor` 发出，且不经 shell 沙箱——PID-namespace 隔离下宿主 daemon 仍照常探到。
 - 卡片的 `serverReady` 在卡片层只可能是 `true` / `false`——探测失败按未就绪统一处理，就绪行恒渲染。`undefined` 只会出现在旧快照的 `roots()` 原始载荷里（那一次探测压根没跑），实时卡片把它折成 `false`。想手动起一个共享 daemon 就在终端里跑 `zg --server on`。
 
 ## <img src="https://api.iconify.design/lucide/boxes.svg?color=%23658EFF&height=22" height="22" width="22" align="absmiddle" alt="" /> 后台作业
@@ -196,7 +199,7 @@ bundle 顺序也会影响这件事：alpha.3 起，多个 bundle 插入同名 `d
 
 | 规则 | 内容 |
 | --- | --- |
-| 写盘 | 本包只写一个文件：自启 daemon 的 token，位于 `<ZVEC_GREP_HOME 或 ~/.zvec-grep>/dsh-zvec-grep.token`（0600），停 daemon 成功后删除。写到磁盘的其余形状归 zg：检索根下的 `.zvec-grep/` 索引目录、全局 home `~/.zvec-grep`（config/锁/模型）与 embedding 权重缓存；宿主数据目录里什么都不落 |
+| 写盘 | 仅在插件自启认领时写一个 token 文件：`<ZVEC_GREP_HOME 或 ~/.zvec-grep>/dsh-zvec-grep.token`（0600），停掉由本插件拉起的 daemon 且成功后删除。凭据加载只读既有文件，不创建或覆盖外部 token。写到磁盘的其余形状归 zg：检索根下的 `.zvec-grep/` 索引目录、全局 home `~/.zvec-grep`（config/锁/模型）与 embedding 权重缓存；宿主数据目录里什么都不落 |
 | 本包读什么 | 索引探测：一次存在性检查加读一次清单 |
 | 网络 | 只有 zg 按 hfEndpoint 下载 embedding 权重。远程 embedding 默认关闭、属部署决定 |
 | 密钥排除 | 默认排除、大小写不敏感、且排在你的路径规则之后：`*.pem` / `*.key` / `*.p12` / `*.pfx` / `*.keystore` / `*.jks` / `*.ppk` / `id_rsa*` / `id_ed25519*`（excludeSecrets=false 可关）。**无扩展名**的密钥文件不覆盖——走 ignoreFiles 声明 |
@@ -221,7 +224,7 @@ bundle 顺序也会影响这件事：alpha.3 起，多个 bundle 插入同名 `d
 | grep/rg 被拒且提示「尚未执行过 zg_search」 | 这是 search-first 检查，先 zg_search；配额用尽或过期同理，换个更准的 query 重搜续上，不必关插件。 |
 | 检索超时 | 默认 `--refresh wait` 同步刷新索引；用 globs/fileTypes 缩小范围、调小 limit，或起守护进程——直连模式每次冷加载 embedding 模型，那才是预算给到 5 分钟的原因。 |
 | 报错「zg 索引锁正被其他操作占用（operation: …）」 | 占锁方不是重建（常见是增量刷新），这一条命令不为它等待——那类操作可能跑很久，排队等于无界挂起。稍后重试，或等它落定后再查；只有重建占锁走自动等待重试。zg 的原始失败文本随行，可核对是哪一把锁。 |
-| 重建被拒「root 不在观测白名单内」 | 该目录从未在本 daemon 开过会话；先在那里起会话，或让模型带 confirm=true 调 zg_index。 |
+| 重建被拒「root 不在观测白名单内」 | 该目录不是本 daemon 观测到的会话工作目录。先在那里起会话；对某次 `zg_*` 调用的显式 root 批准不会把它加入重建白名单。 |
 | 卡片显示重建失败而 zg 看着像跑完了 | 成功判据是 completed 且 exit 0——exit 127（zg 没装）也落在 completed，看输出尾部。 |
 | 从未建索引的 root | zg_search 明确报错；建索引只在明确请求时由 zg_index 做。 |
 | 换了 embedding 却搜不到语义结果 | 切换 embedding 必须 rebuild=true 重建后才生效。 |
@@ -231,10 +234,10 @@ bundle 顺序也会影响这件事：alpha.3 起，多个 bundle 插入同名 `d
 ```sh
 pnpm install
 pnpm run check   # check:pre（门禁，只要源码）→ 两个 bundle 构建 → 带覆盖率的测试 → check:post（覆盖率、装配）
-pnpm run check:ci  # 同一条链去掉末尾 check:post —— CI 跑的就是这条；装配证据要真起宿主（721M），由本地 record --live 现取现写
+pnpm run check:ci  # 同一条链去掉末尾 check:post —— CI 跑的就是这条；本地装配证据由 record --live 现取现写
 ```
 
-- CI 在 ubuntu / macOS / Windows 三格跑 `check:ci`（恰等于 `check` 去掉 `check:post`）；覆盖率门与装配冒烟只在本地 `check`。root 判据与命令行转义分别覆盖 POSIX 与 Windows，win32 夹具在任意宿主上跑。
+- CI 在 ubuntu / Windows 两格跑 `check:ci`（恰等于 `check` 去掉 `check:post`）；覆盖率门与装配冒烟只在本地 `check`。root 判据与命令行转义分别覆盖 POSIX 与 Windows，win32 夹具在任意宿主上跑。
 - 测试分三层：`test/*.test.ts`（单测 + mock 宿主上下文）、`test/integration/*`（真宿主服务，经 `ctx.tools.execute()` / 真 `fetch` 驱动）、`test/e2e/zg-cli.test.ts`（无插件无替身——构造出的命令行直喂**真 zg CLI**）。宿主契约的缺陷出在中间层：mock 上下文只会同意本包已经相信的事。
 - `test/integration/*` 与 `test/e2e/zg-cli.test.ts` 要 PATH 上有真 `zg`。`test/zg-available.ts` 会真跑一次 `zg --version` 并要求不低于 0.3.1——只判 `existsSync` 不够：垫片在、目标二进制缺时它照样「存在」，实际退 126。探针不通过时由 vitest 配置层在求值期把那两层整片移出收集面并当场说明，单元层照跑。CI 装了钉版的 `zg`（`ZG_VERSION`，见 `.github/workflows/ci.yml`），所以那两层在 CI 里是真跑。
 - 覆盖率四项 **100%**，分母是选进来的文件（`host.ts` + `lib/**`，以及卡片侧两个可单测源文件 `src/ui-messages.ts` / `src/rebuild-reader.ts`）；只有纯浏览器入口 `src/client-entry.ts` 在分母外，经 bundle 覆盖。

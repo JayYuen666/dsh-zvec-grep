@@ -8,7 +8,12 @@
 // 安全边界：token 本来就在 daemon 的子进程环境里（同用户进程可读），落盘不扩大同一用户内
 // 的暴露面；文件权限仍按 0600 写。路径由 `ZVEC_GREP_HOME`（zg 的运行时目录）决定，
 // 默认 `~/.zvec-grep/dsh-zvec-grep.token`；不写进发布包、不写宿主数据目录。
+//
+// `ZVEC_GREP_SERVER_TOKEN_FILE` 指向的是外部 daemon 的凭据文件。插件只读该文件，并把路径
+// 显式转发给 zg 子进程；它不进入认领、原子写入或卸载删除路径。只有插件自管的默认文件在
+// 自启认领时遇到损坏内容，才按现有语义删除并重建。
 
+import { readFileSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -17,12 +22,26 @@ import { writeFileAtomic } from "@deepseek-ai/dsh-atomic-write";
 /** 文件名（放在 zg home 下，与 daemon 的 instance.lock / logs 同级）。 */
 const TOKEN_FILE_NAME = "dsh-zvec-grep.token";
 
-/** 上游要求 token ≥32 字符且无控制字符；这里用更保守的可见 ASCII 子集。 */
-const TOKEN_SHAPE = /^[\u0021-\u007E]{32,}$/u;
+export const SERVER_TOKEN_ENV = "ZVEC_GREP_SERVER_TOKEN";
+export const SERVER_TOKEN_FILE_ENV = "ZVEC_GREP_SERVER_TOKEN_FILE";
+
+/** 同步取内存 token，或异步从持久化文件加载；探测与 CLI 环境都接受两种形态。 */
+export type TokenReader = () => string | undefined | Promise<string | undefined>;
+
+/**
+ * zg 0.3.1 Rust daemon 的校验是长度至少 32 且不含 ASCII 控制字符。文件内容会先 trim；
+ * 空格属于合法字符，不能再用只允许可见 ASCII 的旧正则收窄外部 token。
+ */
+// oxlint-disable-next-line no-control-regex -- 控制字符范围是 zg 上游 token 校验的本地镜像。
+const TOKEN_CONTROL_CHAR = /[\u0000-\u001F\u007F]/u;
+
+export function isValidToken(token: string): boolean {
+  return token.length >= 32 && !TOKEN_CONTROL_CHAR.test(token);
+}
 
 /**
  * token 文件的默认路径：`ZVEC_GREP_HOME` 优先于 `~/.zvec-grep`（与上游 daemon 的 home
- * 规则同源），文件名固定。
+ * 规则同源），文件名固定。这是插件自管文件，不是 zg 原生的 `daemon/token`。
  * @param env 环境变量表（测试可注入）
  * @returns 绝对路径
  */
@@ -31,17 +50,245 @@ export function tokenFilePath(env: NodeJS.ProcessEnv = process.env): string {
   return path.join(home, TOKEN_FILE_NAME);
 }
 
-/** 读持久化 token；文件缺失/不可读/形状不合一律 undefined（不猜、不半信）。 */
-export async function readPersistedToken(file: string): Promise<string | undefined> {
+/** 直接 token 环境变量。变量存在（包括空字符串）时，Rust 端优先于 token 文件。 */
+export function directServerToken(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  return Object.hasOwn(env, SERVER_TOKEN_ENV) && typeof env[SERVER_TOKEN_ENV] === "string"
+    ? env[SERVER_TOKEN_ENV]
+    : undefined;
+}
+
+/** 外部 token 文件路径。空字符串也按“已显式配置”保留，交给 zg 原生报错。 */
+export function configuredTokenFile(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  return Object.hasOwn(env, SERVER_TOKEN_FILE_ENV) && typeof env[SERVER_TOKEN_FILE_ENV] === "string"
+    ? env[SERVER_TOKEN_FILE_ENV]
+    : undefined;
+}
+
+export function resolveTokenFilePath(file: string, cwd: string = process.cwd()): string {
+  return path.isAbsolute(file) ? file : path.resolve(cwd, file);
+}
+
+export type TokenSourceKind = "direct" | "external-file" | "managed-default";
+
+interface TokenSourceBase {
+  /** 传给 zg 子进程的原始路径；相对路径保持原样，由 zg 按其工作目录解析。 */
+  rawFile?: string | undefined;
+  /** 是否配置了外部显式 TOKEN_FILE；即使直接 token 优先，路径仍需转发给 zg。 */
+  externalFile: boolean;
+}
+
+export type TokenSource =
+  | (TokenSourceBase & {
+      kind: "direct";
+      /** 直接环境变量的原始值，不 trim；空字符串表示变量已设置但形状非法。 */
+      token: string;
+    })
+  | (TokenSourceBase & {
+      kind: "external-file";
+      /** 插件读取用的绝对路径。 */
+      file: string;
+    })
+  | (TokenSourceBase & {
+      kind: "managed-default";
+      /** 插件自管默认 token 文件的绝对路径。 */
+      file: string;
+    });
+
+/**
+ * 解析插件本轮应使用的凭据来源。优先级与 zg 0.3.1 Rust 实现一致：
+ * 直接 `ZVEC_GREP_SERVER_TOKEN` 存在时不再读文件；否则使用显式
+ * `ZVEC_GREP_SERVER_TOKEN_FILE`；都没有时才使用插件自管的默认文件。
+ */
+export function resolveTokenSource(
+  defaultFile: string,
+  env: NodeJS.ProcessEnv = process.env,
+  cwd: string = process.cwd(),
+): TokenSource {
+  const direct = directServerToken(env);
+  const rawFile = configuredTokenFile(env);
+  if (direct !== undefined) {
+    return {
+      kind: "direct",
+      token: direct,
+      rawFile,
+      externalFile: rawFile !== undefined,
+    };
+  }
+
+  if (rawFile !== undefined) {
+    return {
+      kind: "external-file",
+      file: resolveTokenFilePath(rawFile, cwd),
+      rawFile,
+      externalFile: true,
+    };
+  }
+
+  return {
+    kind: "managed-default",
+    file: defaultFile,
+    externalFile: false,
+  };
+}
+
+/** 读 token 文件；文件缺失、不可读或形状不合一律 undefined（不猜、不半信）。 */
+export async function readTokenFile(file: string): Promise<string | undefined> {
   let token: string | undefined;
   try {
     const raw = await readFile(file, "utf8");
     const trimmed = raw.trim();
-    token = TOKEN_SHAPE.test(trimmed) ? trimmed : undefined;
+    token = isValidToken(trimmed) ? trimmed : undefined;
   } catch {
-    // gates-allow: 读不到按「没有」处理：调用方会生成新 token 并覆盖。
+    // gates-allow: 读不到按「没有」处理；是否认领、删除或重建由具体调用路径决定。
   }
   return token;
+}
+
+/** 兼容旧调用名。 */
+export const readPersistedToken = readTokenFile;
+
+/** 只读 token 加载器：合并并发读取，成功后写回宿主内存；失败不缓存否定结果。 */
+export interface TokenLoader {
+  load: TokenReader;
+}
+
+export interface CreateTokenLoaderOptions {
+  resolveSource: () => TokenSource;
+  getCurrent: () => string | undefined;
+  setCurrent: (token: string | undefined) => void;
+  readToken?: (file: string) => Promise<string | undefined>;
+}
+
+export function createTokenLoader(options: CreateTokenLoaderOptions): TokenLoader {
+  const { resolveSource, getCurrent, setCurrent, readToken = readTokenFile } = options;
+  let inFlight: Promise<string | undefined> | undefined;
+
+  const load: TokenReader = async () => {
+    const source = resolveSource();
+    if (source.kind === "direct") {
+      const { token } = source;
+      if (getCurrent() !== token) {
+        setCurrent(token);
+      }
+      return token;
+    }
+
+    const current = getCurrent();
+    if (current !== undefined) {
+      return current;
+    }
+    if (inFlight !== undefined) {
+      return inFlight;
+    }
+
+    const read = (async () => {
+      const token = await readToken(source.file);
+      if (token !== undefined && getCurrent() === undefined) {
+        setCurrent(token);
+      }
+      return token;
+    })();
+    inFlight = read;
+    try {
+      return await read;
+    } finally {
+      inFlight = undefined;
+    }
+  };
+
+  return { load };
+}
+
+/** 兼容旧调用名：加载插件自管默认 token 文件。 */
+export function createPersistedTokenLoader(
+  tokenFile: string,
+  getCurrent: () => string | undefined,
+  setCurrent: (token: string | undefined) => void,
+): TokenLoader {
+  return createTokenLoader({
+    resolveSource: () => ({
+      kind: "managed-default",
+      file: tokenFile,
+      externalFile: false,
+    }),
+    getCurrent,
+    setCurrent,
+  });
+}
+
+/** 同步读取并校验 token；仅用于业务子进程构造环境时的首次兜底，避免异步 I/O 改变时序。 */
+export function readTokenFileFromDisk(file: string): string | undefined {
+  let token: string | undefined;
+  try {
+    const raw = readFileSync(file, "utf8").trim();
+    token = isValidToken(raw) ? raw : undefined;
+  } catch {
+    // gates-allow: 读不到按「没有 token」处理；是否认领、删除或重建由调用路径决定。
+  }
+  return token;
+}
+
+/** 兼容旧调用名。 */
+export const readPersistedTokenFromDisk = readTokenFileFromDisk;
+
+export interface DaemonCredentials {
+  tokenOf: () => string | undefined;
+  load: TokenReader;
+  setToken: (token: string | undefined) => void;
+  env: (workdir?: string) => Record<string, string> | undefined;
+}
+
+/** 汇总直接变量、外部 token 文件与插件默认文件，供探活、CLI 与后台索引复用。 */
+export function createDaemonCredentials(
+  defaultFile: string,
+  processEnv: NodeJS.ProcessEnv = process.env,
+): DaemonCredentials {
+  let current: string | undefined;
+
+  const sourceFor = (workdir?: string): TokenSource =>
+    resolveTokenSource(defaultFile, processEnv, workdir ?? process.cwd());
+
+  const tokenOf = (): string | undefined => directServerToken(processEnv) ?? current;
+
+  const setToken = (token: string | undefined): void => {
+    current = token;
+  };
+
+  const { load } = createTokenLoader({
+    resolveSource: () => sourceFor(),
+    getCurrent: () => current,
+    setCurrent: setToken,
+  });
+
+  const env = (workdir?: string): Record<string, string> | undefined => {
+    const source = sourceFor(workdir);
+    let token: string | undefined;
+    if (source.kind === "direct") {
+      const { token: directToken } = source;
+      token = directToken;
+    } else if (current === undefined) {
+      token = readTokenFileFromDisk(source.file);
+    } else {
+      token = current;
+    }
+
+    if (token !== undefined && token !== current) {
+      current = token;
+    }
+
+    // 已缓存 token 不随本次命令的 workdir 重新解析；跨工作区使用不同的相对 TOKEN_FILE 时，
+    // 应配置绝对路径，或在切换工作区后清空缓存。
+    const result: Record<string, string> = {};
+    if (token !== undefined) {
+      result[SERVER_TOKEN_ENV] = token;
+    }
+    if (source.rawFile !== undefined) {
+      result[SERVER_TOKEN_FILE_ENV] = source.rawFile;
+    }
+    return Object.keys(result).length > 0 ? result : undefined;
+  };
+
+  return { tokenOf, load, setToken, env };
 }
 
 /**
@@ -109,7 +356,11 @@ async function readTokenRetrying(file: string, attempts: number): Promise<string
  * 文件存在但形状不合（半截写入、旧垃圾）：删掉后重试一次，仍抢不到就按「这次写不进去」
  * 处理——调用方用内存 token 继续，恢复退化为下一次重试。
  *
- * @param file 目标路径
+ * 该删除重建只适用于插件自管默认文件。显式 `ZVEC_GREP_SERVER_TOKEN_FILE` 指向的外部文件
+ * 绝不能传入本函数；外部文件缺失、不可读或形状非法时只按无内存 token 处理，并把原路径
+ * 交给 zg 子进程按上游规则报错。
+ *
+ * @param file 插件自管的默认 token 文件路径
  * @param candidate 本进程生成的候选 token（仅在抢到创建权时落盘）
  * @returns 最终 token 与创建权
  */

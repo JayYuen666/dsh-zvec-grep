@@ -213,13 +213,23 @@ import {
 // 工作区重建的宿主读取接口（官方 Typert Remote）与它背后的作业编排：起写操作、登记、
 // 状态投影、卸载统一处理都在那一层，设置卡与模型侧后台索引共用同一个 spawn/attach。
 import { attachIndexWrite, installRebuildRemote, spawnIndexWrite } from "./lib/rebuild-remote.ts";
-import type { IndexWriteRoutes, JobsService, RebuildRecord } from "./lib/rebuild-remote.ts";
+import type {
+  IndexWriteRoutes,
+  JobsService,
+  RebuildHost,
+  RebuildRecord,
+} from "./lib/rebuild-remote.ts";
 import { assertIgnoreFilesExist } from "./lib/index-preflight.ts";
 import {
   claimPersistedToken,
   clearPersistedToken,
-  readPersistedToken,
+  createDaemonCredentials,
+  readTokenFile,
+  resolveTokenSource,
+  SERVER_TOKEN_ENV,
   tokenFilePath,
+  type TokenReader,
+  type TokenSource,
 } from "./lib/daemon-token.ts";
 import { deniedNote, noteWithFacts } from "./lib/sandbox-note.ts";
 import {
@@ -262,7 +272,7 @@ const SEARCH_TIMEOUT_MS = 5 * 60_000;
 const STATUS_TIMEOUT_MS = 60_000;
 // 前台 zg_index 经 ctx.shell.resolve → clampTimeout(request, cfg, maxTimeoutMs)，
 // 宿主 bash-local 默认 maxTimeoutMs=600_000（10 分钟）——旧的 30 分钟请求会被静默 cap 到 10 分钟，
-// 与重建卡片 kill timer（走 host.timer，不被 clamp）不一致，工具失败还误导模型"缩小范围"。
+// 与重建卡片 kill timer（走 host.std.timer，不被 clamp）不一致，工具失败还误导模型"缩小范围"。
 // 对齐宿主实际上限 10 分钟；如需更长，请同时调高宿主 bash-local 的 maxTimeoutMs（部署配置）。
 const INDEX_TIMEOUT_MS = 10 * 60_000;
 const STDOUT_MAX_BYTES = 400_000;
@@ -329,8 +339,8 @@ export interface Config {
    *  - auto（默认）：daemon 就绪时 zg_search 的索引通道走 MCP（daemon 队列、模型常驻），
    *    其余全部走 CLI spawn；
    *  - cli：恒 CLI spawn，不碰 daemon 端口；
-   *  - mcp：检索恒走 MCP，daemon 缺席时由插件拉起（`zg --server on` + 自生成
-   *    ZVEC_GREP_SERVER_TOKEN，仅存本插件内存；起不来明确报错，不静默回退）。
+   *  - mcp：检索恒走 MCP，daemon 缺席时由插件拉起（`zg --server on` + 凭据来源解析；
+   *    自管默认文件按认领路径持久化，外部 TOKEN_FILE 只读，起不来明确报错，不静默回退）。
    *  它决定的是「插件怎么跟 zg 说话」，与 clientMode（CLI spawn 的 --mode 旗标）正交：
    *  cli 档下 --mode 仍由 clientMode 决定。
    */
@@ -361,7 +371,7 @@ export interface Config {
    */
   remoteEmbeddingApiKeyFrom: string;
   /**
-   * 是否对「非会话工作区、非已登记」的显式 root 走一次**官方用户确认**
+   * 是否对「不是当前会话工作区、也不是 daemon 已观测会话目录」的显式 root 走一次**官方用户确认**
    * （`tools/pre-execute → {kind:'ask'} → ctx.approval`）。非 volatile 部署值，默认 **false**。
    *
    * 默认关的两个硬约束（都已读 DSH 源码核实，写在这里免得下一个人重新发现）：
@@ -372,7 +382,8 @@ export interface Config {
    * 另外宿主没装 approval 服务时 ask fail-closed 成拒绝（core/tools 的 serviceAsk）。
    *
    * 即便打开，这道确认也只是**加一道**：`rootOf` 的授权判据一字未改，它永远不扩大
-   * 可操作范围——用户点了「允许」也只对本次调用生效，且后面那道 root 校验照跑。
+   * 可操作范围。用户点「允许」只放行当前这次调用，显式 root 不会写入观测白名单，
+   * 下一次调用仍按同一判据重新判断；执行时的 root 校验也照跑。
    */
   requireApprovalForExplicitRoot: boolean;
   /**
@@ -480,7 +491,7 @@ interface HostCtx {
   shell: ShellService;
   tools: ToolsService;
   systemPrompt: SystemPromptService;
-  timer: TimerFace;
+  std: { timer: TimerFace };
   /** 隐式注册后本包不再持有 scope，只经注入子上下文挂页面策略（宿主 dsh-client-locale 同款）。 */
   inject: (deps: readonly string[], callback: (child: InjectedCtx) => void) => unknown;
   /** 本插件 fiber：`configure` 的 owner 必须显式传它（缺省是 settings 服务自己的 fiber）；
@@ -514,6 +525,12 @@ function hasMethod(value: Record<string, unknown>, name: string, keys: string[])
   return isRecord(member) && keys.every((key) => typeof member[key] === "function");
 }
 
+/** `std:timer` 已迁入 Cordis `std` 命名空间（alpha.2 起）：经 `ctx.std.timer` 读取。 */
+function hasTimerService(value: Record<string, unknown>): boolean {
+  const { std } = value;
+  return isRecord(std) && hasMethod(std, "timer", ["timeout"]);
+}
+
 /**
  * host 是否为本插件所需宿主服务：五个注入都必须是**带相应方法的对象**，
  * 且 `get` 可调用。守卫失败即 apply 抛错（fail-fast），比运行到某次工具调用
@@ -533,7 +550,7 @@ function isZvecGrepHost(value: unknown): value is Context & HostCtx {
     hasMethod(value, "shell", ["resolve", "execute"]) &&
     hasMethod(value, "tools", ["register", "guard"]) &&
     hasMethod(value, "systemPrompt", ["section"]) &&
-    hasMethod(value, "timer", ["timeout"]) &&
+    hasTimerService(value) &&
     typeof value["get"] === "function"
   );
 }
@@ -827,12 +844,12 @@ function tooOldZgError(actual: ZgVersion, messages: ZvecGrepMessages): ZgToolErr
 async function probeZgVersion(
   host: HostCtx,
   config: Config,
-  tokenOf: () => string | undefined,
+  tokenOf: TokenReader,
 ): Promise<ZgVersion | undefined> {
   let stdout: string | undefined;
   try {
-    const token = tokenOf();
-    const env = zgEnv(config, token === undefined ? undefined : { ZVEC_GREP_SERVER_TOKEN: token });
+    const token = await tokenOf();
+    const env = zgEnv(config, token === undefined ? undefined : { [SERVER_TOKEN_ENV]: token });
     const spec = host.shell.resolve({
       command: "zg --version",
       workdir: tmpdir(),
@@ -856,11 +873,11 @@ async function probeZgVersion(
 async function probeZgIndexHelp(
   host: HostCtx,
   config: Config,
-  tokenOf: () => string | undefined,
+  tokenOf: TokenReader,
 ): Promise<ZgCapabilities | undefined> {
   try {
-    const token = tokenOf();
-    const env = zgEnv(config, token === undefined ? undefined : { ZVEC_GREP_SERVER_TOKEN: token });
+    const token = await tokenOf();
+    const env = zgEnv(config, token === undefined ? undefined : { [SERVER_TOKEN_ENV]: token });
     const spec = host.shell.resolve({
       command: "zg --help index",
       workdir: tmpdir(),
@@ -885,12 +902,12 @@ async function probeZgIndexHelp(
 async function probeZgModelsHelp(
   host: HostCtx,
   config: Config,
-  tokenOf: () => string | undefined,
+  tokenOf: TokenReader,
 ): Promise<string | undefined> {
   let stdout: string | undefined;
   try {
-    const token = tokenOf();
-    const env = zgEnv(config, token === undefined ? undefined : { ZVEC_GREP_SERVER_TOKEN: token });
+    const token = await tokenOf();
+    const env = zgEnv(config, token === undefined ? undefined : { [SERVER_TOKEN_ENV]: token });
     const spec = host.shell.resolve({
       command: "zg --help models",
       workdir: tmpdir(),
@@ -918,7 +935,7 @@ async function probeZgModelsHelp(
 export function createZgVersionGate(
   host: HostCtx,
   config: Config,
-  tokenOf: () => string | undefined,
+  tokenOf: TokenReader,
 ): ZgVersionGate {
   let cachedAt = 0;
   let cachedVersion: ZgVersion | undefined;
@@ -1010,10 +1027,13 @@ export function createZgVersionGate(
  * 不主动开 7999 端口）；只有用户显式选了 mcp，拉起 daemon（以及随之而来的回环监听）
  * 才是用户显式同意过的行为。
  *
- * token 纪律：只在插件自启时生成（crypto.randomBytes），持久化到 `<ZVEC_GREP_HOME 或
- * ~/.zvec-grep>/dsh-zvec-grep.token`（0600）；同一枚经 env 喂给所有 CLI lane 子进程、
- * 经 Bearer 喂给就绪探测（HTTP initialize）与 MCP 调用——四路必须同源，否则 CLI 走 server
- * 模式与探测/MCP 都会撞 401。重启时从该文件读回复用，文件丢失才是需要手工收尾的已知形态。
+ * token 纪律：插件自管默认文件只在本进程认领自启时生成（crypto.randomBytes），持久化到
+ * `<ZVEC_GREP_HOME 或 ~/.zvec-grep>/dsh-zvec-grep.token`（0600）；daemon 生命周期命令与业务
+ * CLI 经 `daemonEnv` 转发直接 token 和 `ZVEC_GREP_SERVER_TOKEN_FILE`，就绪探测与 MCP 调用使用
+ * Bearer。版本和 help 探测在已有直接 token 或已缓存 token 时也会显式注入
+ * `ZVEC_GREP_SERVER_TOKEN`，但不转发 token 文件路径。外部显式
+ * `ZVEC_GREP_SERVER_TOKEN_FILE` 只读，不进入认领、重建或清理；直接 token 变量的优先级高于
+ * 文件。重启时从相应来源读回复用，文件丢失才是需要手工收尾的已知形态。
  * 用户自己起的 daemon（默认无鉴权）本插件不生成、不下发任何 token。
  */
 interface DaemonHandle {
@@ -1049,13 +1069,27 @@ function createDaemonHandle(options: {
   config: Config;
   daemonUrl: string;
   tokenFile: string;
+  tokenSource: TokenSource;
   tokenOf: () => string | undefined;
+  loadToken: TokenReader;
   setToken: (token: string | undefined) => void;
   markStarted: () => void;
   serverGate: ZgServerGate;
+  daemonEnv: (workdir?: string) => Record<string, string> | undefined;
 }): DaemonHandle {
-  const { host, config, daemonUrl, tokenFile, tokenOf, setToken, markStarted, serverGate } =
-    options;
+  const {
+    host,
+    config,
+    daemonUrl,
+    tokenFile,
+    tokenSource,
+    tokenOf,
+    loadToken,
+    setToken,
+    markStarted,
+    serverGate,
+    daemonEnv,
+  } = options;
   /**
    * 同一进程内的冷启动合并：多个 agent 同时发检索时只允许一发 `zg --server on`。
    * 合并的是**同一次 apply** 的生命周期；跨进程靠 `claimPersistedToken` 的 O_EXCL
@@ -1066,7 +1100,7 @@ function createDaemonHandle(options: {
   let ownsTokenFile = false;
 
   /** 跑一次 `zg --server on`；成功返回 undefined，失败返回已脱敏的详情。 */
-  const runStartCommand = async (token: string): Promise<string | undefined> => {
+  const runStartCommand = async (token: string | undefined): Promise<string | undefined> => {
     // 默认端点保持原命令形态（`zg --server on`）；自定义 daemonUrl 时把它的 host:port
     // 原样交给 --listen，确保「起在哪」与「连哪里」是同一个端点。
     const listen = listenOf(daemonUrl);
@@ -1074,7 +1108,9 @@ function createDaemonHandle(options: {
       listen === "127.0.0.1:7999" ? "zg --server on" : `zg --server on --listen ${listen}`;
     let failure: string | undefined;
     try {
-      const env = zgEnv(config, { ZVEC_GREP_SERVER_TOKEN: token });
+      // 显式 TOKEN_FILE 必须随子进程环境转发；插件只读取文件内容供 HTTP/MCP 使用，
+      // 不能把外部路径改写成插件默认文件，也不能在文件非法时替 zg 吞掉原生错误。
+      const env = zgEnv(config, daemonEnv(tmpdir()));
       const spec = host.shell.resolve({
         command: startCommand,
         workdir: tmpdir(),
@@ -1099,21 +1135,17 @@ function createDaemonHandle(options: {
   };
 
   const ensureOnce = async (messages: ZvecGrepMessages): Promise<void> => {
+    // 就绪探测内部也会等待同一个加载器；这里再取一次，保证 ready=true 后 MCP/CLI 立即有凭据。
+    const persistedToken = await loadToken();
     if (await serverGate.ready()) {
-      // 守护进程已就绪：本次会话没有 token 时尝试读持久化 token（崩溃/重启恢复）。
-      // 这里**不**标记 startedByUs：不是本次拉起的 daemon，卸载时不会去停它。
-      if (tokenOf() === undefined) {
-        const persisted = await readPersistedToken(tokenFile);
-        if (persisted !== undefined) {
-          setToken(persisted);
-        }
-      }
+      // 守护进程已就绪：只读加载器已把持久化 token 写入当前内存。这里**不**标记
+      // startedByUs：不是本次拉起的 daemon，卸载时不会去停它。
       return;
     }
-    // 持久化 token 优先：崩溃/重启/另一宿主已拉起时沿用同一枚；只有文件不存在时才
-    // 原子认领一枚新的。认领用 O_EXCL，多个宿主同时冷启动不会互相覆盖。
-    let token = tokenOf();
-    if (token === undefined) {
+    // 持久化 token 优先：崩溃/重启/另一宿主已拉起时沿用同一枚；只有插件自管默认文件不存在
+    // 时才原子认领一枚新的。外部 TOKEN_FILE 或直接环境变量都不允许插件生成替代凭据。
+    let token = tokenOf() ?? persistedToken;
+    if (token === undefined && tokenSource.kind === "managed-default") {
       const { token: claimedToken, owned } = await claimPersistedToken(
         tokenFile,
         randomBytes(24).toString("hex"),
@@ -1124,8 +1156,9 @@ function createDaemonHandle(options: {
     }
     const failure = await runStartCommand(token);
     // 另一宿主可能在我们认领失败后写入了自己的 token 并先起了 daemon：探测前先对齐文件里
-    // 的生效 token。只探一次，不再为旧 token 白跑一发。
-    const persisted = await readPersistedToken(tokenFile);
+    // 的生效 token。外部显式文件和直接环境变量不回退到插件默认文件。
+    const persisted =
+      tokenSource.kind === "managed-default" ? await readTokenFile(tokenFile) : undefined;
     const effective = persisted ?? token;
     if (effective !== token) {
       setToken(effective);
@@ -1176,9 +1209,8 @@ function createDaemonHandle(options: {
 /**
  * 卸载时的 daemon 收尾：**只有本插件自启的 daemon** 会被停掉。
  *
- * 判据就是 token 在不在：用户自己起的 daemon（默认无鉴权）没有 token，插件既没有权限、
- * 也不该替用户停它；自启失败时 token 已被收回，同样不发命令。token 持久化在 zg home 下的
- * 0600 文件里，因此崩溃/重启后的新实例仍能停掉旧 daemon；停成功后文件一并清理。
+ * 判据是当前内存里仍有 token：用户自己起的 daemon（默认无鉴权）没有 token，插件既没有权限、
+ * 也不该替用户停它；自启失败时 token 已被收回，收尾时不从磁盘重新读回。停成功后清理 token 文件。
  * disposer 按 fiber 注册逆序执行（cordis 契约），本函数在 installRebuildRemote 之前注册 ⇒
  * 卸载时先由重建那一条回收作业，再停 daemon。失败只吞掉：清理路径不能因为一次失败
  * 阻断其余回收，残留 daemon 由 daemonStartFailed 的恢复指引（按 PID 终止）转交用户。
@@ -1187,10 +1219,10 @@ function registerDaemonShutdown(options: {
   host: HostCtx;
   config: Config;
   tokenFile: string;
-  daemonEnv: () => Record<string, string> | undefined;
+  tokenOf: () => string | undefined;
   startedByUs: () => boolean;
 }): void {
-  const { host, config, tokenFile, daemonEnv, startedByUs } = options;
+  const { host, config, tokenFile, tokenOf, startedByUs } = options;
   host.effect(
     () => async () => {
       // 只停本次会话真正拉起的那个：持久化 token 也可能对应上一次会话（或用户 daemon），
@@ -1198,10 +1230,13 @@ function registerDaemonShutdown(options: {
       if (!startedByUs()) {
         return;
       }
-      const extra = daemonEnv();
-      if (extra === undefined) {
+      // 卸载只使用当前进程仍持有的 token：拉起失败收回内存 token 后，即使磁盘文件还在，
+      // 也不能在收尾阶段把它重新读回来并发出停 daemon 命令。
+      const token = tokenOf();
+      if (token === undefined) {
         return;
       }
+      const extra = { [SERVER_TOKEN_ENV]: token };
       try {
         const spec = host.shell.resolve({
           command: "zg --server off",
@@ -1227,13 +1262,13 @@ function registerDaemonShutdown(options: {
 }
 
 /**
- * zg 检索输出的命中摘要。0.3.0 的输出不再有每组的 `hits: N` 计数行（0.2.2 的「分组计数」
+ * zg 检索输出的命中摘要。zg 0.3.0 的输出不再有每组的 `hits: N` 计数行（zg 0.2.2 的「分组计数」
  * 维度整个消失），多组结果只以 `-- query N/M: <文本> --` 分隔行衔接；但「同一处代码会被
  * 多个查询组各命中一次」的事实未变（实测多组不融合时 `a.ts:1-1` 在第 1、2 组各出现一次），
  * 去重计数因此仍是摘要唯一说得准的维度。
  *
  * 身份键取条目头行 `#<名次>` 之后的整段原样文本，不去拆行号范围：路径本身可以含空格与
- * 冒号（0.2.2 实测 `deep/a/b/c d/we:ird file.ts:1-2`，0.3.0 未变），任何拆解都会引入误判。
+ * 冒号（zg 0.2.2 实测 `deep/a/b/c d/we:ird file.ts:1-2`，zg 0.3.0 未变），任何拆解都会引入误判。
  * 尾部可选的 ` score=<分>` 装饰**不进键**（分值逐组变化，实测同一处位置在两个组里分值
  * 不同；`--preview detail` 的头行是 `#<名次> <标题> score=<分>`，剥掉分值后身份退化为
  * 标题——比 short/full 的「路径:行号范围」弱，但仍是可用的去重键，且 detail 档的
@@ -1408,7 +1443,7 @@ async function runForegroundOnce(
   const result = await exec.result();
   // CLI 子进程的 env 里有自启 token：上游若把 env 回显进 stdout/stderr，工具回执（进会话
   // 日志）也必须脱敏。没有 token（用户自启的 daemon / cli 档）时 redactToken 是恒等变换。
-  const secret = opts.env?.["ZVEC_GREP_SERVER_TOKEN"];
+  const secret = opts.env?.[SERVER_TOKEN_ENV];
   const rawFailure = shellFailure(result, opts.messages);
   const failure = rawFailure === null ? null : redactToken(rawFailure, secret);
   if (failure !== null) {
@@ -1606,7 +1641,7 @@ interface RootQuestion {
  * root 判据的两种结局。**五枚工具与 pre-execute 的确认闸共用这一条判据**，
  * 于是「guard/execute 说两遍」与「问了一次注定被拒的调用」都没有立足处。
  *  - `allowed: false`：一律拒（没有会话工作区可作参照、解析不了、目录不存在、
- *    既未登记又与会话工作区无关）。
+ *    既不是已观测会话目录又与会话工作区无关）。
  *  - `allowed: true` + `question`：放行。`question` 只在**靠「与会话工作区互为祖先/后代」
  *    这一条才放行**时非空——那才是唯一该问用户的一类：root 就是会话工作区本身、或这台
  *    daemon 已观测过，都不该打扰用户；而被拒的那一路问了也白问（`rootOf` 的授权判据一字
@@ -1653,7 +1688,13 @@ function judgeRoot(
   };
 }
 
-/** 工具入参的 root：过 root 判据，放行后登记进白名单（一处五工具共用）。 */
+/**
+ * 工具入参的 root：过 root 判据后返回（一处五工具共用）。
+ *
+ * 这里不写 `ledger`：`ledger` 只由 `trackObservedRoot` 记录该次调用的会话工作目录，
+ * 显式 root 经祖先/后代关系放行或经用户当次确认都不产生跨调用、跨会话的复用授权。
+ * 会话工作目录在各工具执行前已经由 `trackObservedRoot` 登记，被拒的调用不会改动它。
+ */
 function rootOf(
   args: Record<string, unknown>,
   exec: ToolExec,
@@ -1665,9 +1706,6 @@ function rootOf(
   if (!decision.allowed) {
     throw new ZgToolError(ZG_TOOL_ERROR_CODES.rootRejected, decision.reason);
   }
-  // 登记必须在校验与授权都成功**之后**：否则一次被拒的调用会把自己写进白名单，
-  // 下一轮就变成「已观测」，越权一步到位。
-  ledger.add(decision.root);
   return decision.root;
 }
 
@@ -1679,7 +1717,7 @@ interface ToolSpec extends Pick<ToolDefinition, "name" | "description" | "parame
   /** 回显/校验文案的语言解析器：每次 execute 现取一份，切语言不必重载插件。 */
   messages: () => ZvecGrepMessages;
   /**
-   * 并发分类器（rc.2 的 `ToolDefinition.isConcurrencySafe`）。
+   * 并发分类器（`ToolDefinition.isConcurrencySafe`）。
    *
    * 宿主只认**恰好 `true`**：未声明、返回非布尔、抛错一律按 `exclusive` 串行
    * （`dsh-tools/lib/pipeline.js` 的 `executionMode`）。所以这里的取舍不是「能不能并行」
@@ -1694,7 +1732,7 @@ interface ToolSpec extends Pick<ToolDefinition, "name" | "description" | "parame
    */
   concurrencySafe: boolean;
   /**
-   * 工具级墙钟预算（rc.2 的 `ToolDefinition.timeoutMs`，由宿主
+   * 工具级墙钟预算（`ToolDefinition.timeoutMs`，由宿主
    * `@deepseek-ai/dsh-tool-call-timeout-policy` 兑现）。
    *
    * **与工具内部的超时不是一回事**：内部那几枚（`searchTimeoutMs` 等）是交给
@@ -1712,7 +1750,7 @@ interface ToolSpec extends Pick<ToolDefinition, "name" | "description" | "parame
    */
   timeoutMs: number;
   /**
-   * 调用态卡片（rc.2 的 `ToolDefinition.presentCall`）。
+   * 调用态卡片（`ToolDefinition.presentCall`）。
    *
    * 不声明就落到宿主的默认卡片：标题是工具名、没有任何类别图标，五个工具在
    * 时间线上长得一模一样。这里只填参数里**已经有的**信息（检索词、root、动作），
@@ -1795,6 +1833,11 @@ function queryTitleOf(args: Record<string, unknown>): string {
   return typeof root === "string" && root.length > 0 ? root : "zg_search";
 }
 
+/** 重建编排只需要 shell 与定时器两项宿主服务；把 `std:timer` 投影成该层的字段面。 */
+function rebuildHostOf(host: HostCtx): RebuildHost {
+  return { shell: host.shell, timer: host.std.timer };
+}
+
 function define(host: HostCtx, spec: ToolSpec): void {
   const { parameters } = spec;
   // defineTool 等效校验（零依赖版）：execute 前强制 required 字段在位，把
@@ -1872,9 +1915,9 @@ function define(host: HostCtx, spec: ToolSpec): void {
  *   - `settings.register(ns, schema, { base })` 的「底座」层已被宿主移除：内置默认逐字段
  *     落成下面的 `.default()`（原 BUILTIN_BASE 原样搬来，单一来源），cordis 装载期按同一
  *     份 schema 校验行 config 并填默认，再把 volatile 字段包成引用交给 apply。
- *  七个 volatile 字段全是本卡的可编辑项，一个都不该漏；十一个非 volatile 部署值
+ *  七个 volatile 字段全是本卡的可编辑项，一个都不该漏；其余非 volatile 部署值
  *  （超时三项、stdout 上限、clientMode、daemonUrl、rebuildWaitMs、远程 embedding 三件套、
- *  显式 root 审批）只走行 config，标 volatile 反而会把它们变成设置卡项。 */
+ *  显式 root 审批、HEAD 实验开关）只走行 config，标 volatile 反而会把它们变成设置卡项。 */
 const configSchema = Schema.object({
   defaultEmbedding: Schema.string().default(DEFAULT_EMBEDDING).volatile(),
   defaultLimit: Schema.natural().min(LIMIT_MIN).max(LIMIT_MAX).default(DEFAULT_LIMIT).volatile(),
@@ -1942,8 +1985,9 @@ const configSchema = Schema.object({
 export { configSchema as Config };
 
 /**
- * 工作区白名单：重建读取接口只接受**本 daemon 真实观测到过的会话工作区**
- * （guard 每次工具调用、execute 每次 root 解析都会登记）。
+ * 工作区观测白名单：重建读取接口只接受**本 daemon 真实观测到过的会话工作目录**。
+ * 写入入口是 `trackObservedRoot`：guard 与各工具执行前记录该次调用的会话 cwd。
+ * 显式传入的 root 即使通过祖先/后代判据或用户当次确认，也不进入这份名单。
  * 重建是一个会读遍整棵树、写 .zvec-grep/ 的动作，绝不能接受任意绝对路径；
  * 键经 assertAbsoluteRoot 归一，`/repo/../repo` 与 `/repo/` 这类同物异写不再能绕过比较。
  */
@@ -1977,7 +2021,9 @@ interface LedgerEntry {
 }
 
 /**
- * 工作区白名单：只认本 daemon 真实观测过的会话工作区（重建与 root 授权共用）。
+ * 工作区观测白名单：只认本 daemon 真实观测过的会话工作目录（重建与 root 授权共用）。
+ * 条目的来源只有 `trackObservedRoot` 记录的会话 cwd；用户对显式 root 的一次性批准
+ * 不写入本结构，因此批准不会跨调用或跨会话复用。
  *
  * 条目记的是**最后一次被提到**的时刻，不是第一次：白名单的用途是「这棵树刚被用过」，
  * 一直热着的键理应活得比冷键久。故 `has` 命中即触摸，淘汰先按有效期、再按最近使用。
@@ -2062,7 +2108,10 @@ function createLocaleMessages(host: HostCtx): () => ZvecGrepMessages {
     );
 }
 
-/** 观测到的工作区：既给重建当白名单，也让卡片能列出可重建的 root。 */
+/**
+ * 观测到的会话工作目录：既给重建当白名单，也让卡片能列出可重建的 root。
+ * 这是 ledger 记录会话目录的唯一入口；显式 root 的当次授权不经过这里。
+ */
 function trackObservedRoot(ledger: RootLedger, exec: ToolExec): void {
   const cwd = liveSessionCwd(exec);
   if (cwd !== undefined) {
@@ -2186,11 +2235,15 @@ interface PluginRuntime {
    */
   daemon: DaemonHandle;
   /**
-   * 自启 daemon 的追加环境（当前只有 `ZVEC_GREP_SERVER_TOKEN`）；未自启时 undefined。
-   * **所有** CLI 子进程共用这一处取值：daemon 的 token 与 CLI 的 Bearer 必须同源，漏一条
-   * 通道就会在 `--mode auto` 路由到守护进程时撞 401。
+   * 业务 CLI 与 daemon 生命周期命令的追加环境；包含
+   * `ZVEC_GREP_SERVER_TOKEN` 与显式 `ZVEC_GREP_SERVER_TOKEN_FILE`。没有可用凭据或文件路径时
+   * undefined。版本和 help 探测不调用本函数，也不转发 token 文件路径；直接变量或已缓存 token
+   * 存在时，探测函数会另行注入 `ZVEC_GREP_SERVER_TOKEN`。相对 token 文件按该次命令的工作目录
+   * 解析，daemon 启动命令的工作目录由启动路径单独指定。
    */
-  daemonEnv: () => Record<string, string> | undefined;
+  daemonEnv: (
+    workdir?: string,
+  ) => Record<string, string> | undefined | Promise<Record<string, string> | undefined>;
   /** 守护进程 MCP 客户端（streamable HTTP，见 lib/daemon-client.ts）。 */
   daemonClient: DaemonClient;
   /**
@@ -2612,7 +2665,7 @@ async function runSearchTool(
   const sandbox = sandboxPolicyOf(host, exec);
   const raw = await runForeground(host, command, workdir, config.searchTimeoutMs, {
     signal: exec.signal,
-    env: zgEnv(config, runtime.daemonEnv()),
+    env: zgEnv(config, await runtime.daemonEnv(workdir)),
     stdoutMaxBytes: config.stdoutMaxBytes,
     messages,
     sandboxPolicy: sandbox.policy,
@@ -2756,7 +2809,7 @@ async function startBackgroundIndex(
   claimed: ActiveRebuild,
 ): Promise<{ text: string }> {
   const routes: IndexWriteRoutes = {
-    host: runtime.host,
+    host: rebuildHostOf(runtime.host),
     platform: runtime.platform,
     config: runtime.config,
     messages: runtime.messages,
@@ -2765,10 +2818,7 @@ async function startBackgroundIndex(
     rebuilds: runtime.rebuilds,
     versionGate: runtime.versionGate,
     indexCapabilities: () => runtime.versionGate.indexCapabilities(),
-    daemonEnv: () => {
-      const token = runtime.daemon.tokenOf();
-      return token === undefined ? undefined : { ZVEC_GREP_SERVER_TOKEN: token };
-    },
+    daemonEnv: runtime.daemonEnv,
   };
   // 与设置卡那条重建同一道预检：官方注册表不在时**根本不起进程**。起一条没有环、没有
   // 容量、也没人能收的 zg 比不起更糟——它会一直占着同根的写锁，把这棵树的后续索引全堵死。
@@ -2895,7 +2945,7 @@ async function runIndexTool(
     const sandbox = sandboxPolicyOf(host, exec);
     const text = await runForeground(host, command, workdir, config.indexTimeoutMs, {
       signal: exec.signal,
-      env: zgEnv(config, runtime.daemonEnv()),
+      env: zgEnv(config, await runtime.daemonEnv(workdir)),
       stdoutMaxBytes: config.stdoutMaxBytes,
       messages,
       sandboxPolicy: sandbox.policy,
@@ -2998,7 +3048,7 @@ async function runStatusTool(
   const sandbox = sandboxPolicyOf(host, exec);
   const text = await runForeground(host, command, workdir, config.statusTimeoutMs, {
     signal: exec.signal,
-    env: zgEnv(config, runtime.daemonEnv()),
+    env: zgEnv(config, await runtime.daemonEnv(workdir)),
     stdoutMaxBytes: config.stdoutMaxBytes,
     messages,
     sandboxPolicy: sandbox.policy,
@@ -3123,7 +3173,7 @@ async function runRelationshipTool(
   const sandbox = sandboxPolicyOf(host, exec);
   const text = await runForeground(host, command, workdir, config.searchTimeoutMs, {
     signal: exec.signal,
-    env: zgEnv(config, runtime.daemonEnv()),
+    env: zgEnv(config, await runtime.daemonEnv(workdir)),
     stdoutMaxBytes: config.stdoutMaxBytes,
     messages,
     sandboxPolicy: sandbox.policy,
@@ -3217,8 +3267,8 @@ function explicitRootAsk(
   // 没有可判的显式 root（缺省 / 非字符串 / 空白）→ 不问，也不必花一次判据里的 existsSync。
   if (typeof raw === "string" && raw.trim().length > 0) {
     // **pre-execute 跑在 guard 之前**（官方 ToolGuard 注释："evaluated after every
-    // tools/pre-execute"），所以此刻 ledger 里还没有本会话的工作区——判据里那一支「就是会话
-    // 工作区」不能靠 ledger 兜，由 judgeRoot 自己按 cwd 比。
+    // tools/pre-execute"），首次调用时本会话工作区还没经 trackObservedRoot 入册；
+    // 判据里「就是会话工作区」一支直接按 cwd 比较，不依赖 ledger。
     const decision = judgeRoot(raw, liveSessionCwd(execution), messages, ledger, platform);
     question = decision.allowed ? decision.question : undefined;
   }
@@ -3260,7 +3310,9 @@ function explicitRootAsk(
  *   - 无需授权的（root 就是会话工作区本身、或这台 daemon 已观测过）：本来就是用户自己开的路径。
  *
  * 这道闸**只加不减**：`rootOf` 的授权判据一字未改，root 越界照样被拒。
- * 用户批准只对本次调用生效，不会把那个 root 写进白名单（那是 rootOf 成功后的事）。
+ * 用户在 ask 上的批准只放行当前这次调用；`rootOf` 不把显式 root 写进观测白名单，
+ * 下一次调用仍按 `judgeRoot` 的现判据重新判断，满足询问条件时再次询问。
+ * 会话工作目录的观测记录由 guard 与执行前的 `trackObservedRoot` 负责，与本次批准无关。
  */
 function registerRootApproval(runtime: PluginRuntime): void {
   const { config, host, ledger, messages: localeMessages } = runtime;
@@ -3365,20 +3417,16 @@ function apply(ctx: Context, config: Config): void {
 
   // zg 索引探测的按目录缓存（P2）与 search-first 解锁表都随 apply 闭包生死（重载即清空），
   // guard 与五枚工具的执行为此共用同一份实例——选型论证见 createIndexProbeCache。
-  // daemon 的自启 token 挂在同一层闭包上（daemonState）：版本/就绪两道探测、MCP 客户端、
-  // daemon 句柄与后台索引 spawn 全部经 tokenOf 现取同一位。
-  const daemonState = { token: undefined as string | undefined, startedByUs: false };
-  const tokenOf = (): string | undefined => daemonState.token;
-  /**
-   * 自启 daemon 的追加 env：**所有** CLI 子进程（检索 / 索引 / 状态 / 两道探测 / 后台写）
-   * 与 MCP Bearer 都从这一处取值。token 可能在插件存活期间才生成（懒拉起那一拍），故每次现取。
-   */
-  const daemonEnv = (): Record<string, string> | undefined => {
-    const token = tokenOf();
-    return token === undefined ? undefined : { ZVEC_GREP_SERVER_TOKEN: token };
-  };
+  const daemonState = { startedByUs: false };
   const daemonUrl = readDaemonUrl(config.daemonUrl, localeMessages());
   const tokenFile = tokenFilePath();
+  const credentials = createDaemonCredentials(tokenFile);
+  const { tokenOf, load: loadPersistedToken, setToken, env: daemonEnv } = credentials;
+  void loadPersistedToken();
+  const initialTokenSource = resolveTokenSource(tokenFile);
+  // 版本与 help 探测不经过 daemonEnv，也不转发 TOKEN_FILE；tokenOf 是同步读取，文件尚未加载时
+  // 不会在探测中等待文件 I/O。直接变量或已缓存 token 存在时，probe 函数仍注入 SERVER_TOKEN。
+  // index/search/status/关系命令由 daemonEnv 解析文件路径与相对工作目录。
   const versionGate = createZgVersionGate(host, config, tokenOf);
   // 缓存口径键是本包识别的磁盘清单格式下限（固定值）。zg 自身要求的重建版本不在这里
   // 推断：它随 status 输出与版本不匹配错误变化，由 zg_status 结果与重建流程处理。
@@ -3386,7 +3434,7 @@ function apply(ctx: Context, config: Config): void {
     (dir) => indexProbeOf(dir, platform),
     () => MINIMUM_MANIFEST_INDEX_VERSION,
   );
-  const serverGate = createZgServerGate(daemonUrl, tokenOf);
+  const serverGate = createZgServerGate(daemonUrl, loadPersistedToken);
   const runtime: PluginRuntime = {
     host,
     platform,
@@ -3403,14 +3451,15 @@ function apply(ctx: Context, config: Config): void {
       config,
       daemonUrl,
       tokenFile,
+      tokenSource: initialTokenSource,
       tokenOf,
-      setToken: (token) => {
-        daemonState.token = token;
-      },
+      loadToken: loadPersistedToken,
+      setToken,
       markStarted: () => {
         daemonState.startedByUs = true;
       },
       serverGate,
+      daemonEnv,
     }),
     daemonEnv,
     daemonClient: createDaemonClient({ url: daemonUrl, tokenOf }),
@@ -3442,12 +3491,12 @@ function apply(ctx: Context, config: Config): void {
     host,
     config,
     tokenFile,
-    daemonEnv,
+    tokenOf,
     startedByUs: () => daemonState.startedByUs,
   });
   // 设置卡的重建读取接口：构造即注册到本插件 fiber 上，卸载效应随 apply 的 fiber统一处理。
   installRebuildRemote(host, {
-    host,
+    host: rebuildHostOf(host),
     platform,
     config,
     messages: localeMessages,
@@ -3457,15 +3506,12 @@ function apply(ctx: Context, config: Config): void {
     versionGate: runtime.versionGate,
     ledger,
     serverGate: runtime.serverGate,
-    daemonEnv: () => {
-      const token = tokenOf();
-      return token === undefined ? undefined : { ZVEC_GREP_SERVER_TOKEN: token };
-    },
+    daemonEnv,
   });
 }
 
 export default {
-  inject: ["settings", "shell", "tools", "systemPrompt", "timer"],
+  inject: ["settings", "shell", "tools", "systemPrompt", "std:timer"],
   // 隐式注册靠的就是这个键：宿主按它校验行 config、投影 volatile 字段（ns = 条目 id）。
   Config: configSchema,
   apply,

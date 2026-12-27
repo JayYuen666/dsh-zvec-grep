@@ -14,6 +14,8 @@
 
 import { describe, it, expect, afterAll } from "vitest";
 import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
+import path from "node:path";
 import { startHost, registerDummyTools, drainCleanups } from "./host-stack.ts";
 import type { Cleanups } from "./host-stack.ts";
 import { guardTree as tree, guardWorkspace as workspace } from "./guard-workspace.ts";
@@ -112,7 +114,7 @@ describe("真实宿主：显式 root 的官方用户确认（pre-execute → app
     }
   }, 60_000);
 
-  it("同意一次之后同一个 root 不再被问（它已由那次成功执行登记进白名单）", async () => {
+  it("允许一次只放行当次调用：同一个 root 的下一次调用仍要确认", async () => {
     const { root, pkg } = tree(cleanups);
     const host = await startHost({ requireApprovalForExplicitRoot: true, approval: true });
     const asked = host.patchApproval(ALLOW_ONCE);
@@ -122,9 +124,31 @@ describe("真实宿主：显式 root 的官方用户确认（pre-execute → app
       const second = await host.call(ASKED_TOOL, { root }, host.agentOf(pkg));
       assert.ok(!second.isError, host.textOf(second));
 
-      // 只问一次：rootOf 成功后 ledger 登记了这棵树，第二次不再打扰用户。
-      // 这与「拒绝不登记」是同一枚硬币的两处（下一条用例钉的是拒绝那条分支）。
-      expect(asked).toHaveLength(1);
+      // 两次调用各问一次：执行成功不会把显式 root 写进观测白名单。
+      // 「拒绝不登记」由下一条用例钉住，二者共同保证批准没有跨调用记忆。
+      expect(asked).toHaveLength(2);
+    } finally {
+      await host.dispose();
+    }
+  }, 60_000);
+
+  it("一个会话批准的 root 不惠及另一个会话：另一会话调用时仍会被询问", async () => {
+    const { root, pkg } = tree(cleanups);
+    const otherPkg = path.join(root, "other-pkg");
+    mkdirSync(otherPkg, { recursive: true });
+    const host = await startHost({ requireApprovalForExplicitRoot: true, approval: true });
+    const asked = host.patchApproval(ALLOW_ONCE);
+    try {
+      const first = await host.call(ASKED_TOOL, { root }, host.agentOf(pkg, "sess-a"));
+      assert.ok(!first.isError, host.textOf(first));
+      const second = await host.call(ASKED_TOOL, { root }, host.agentOf(otherPkg, "sess-b"));
+      assert.ok(!second.isError, host.textOf(second));
+
+      // ledger 是进程级且只记各会话 cwd；上一个会话对祖先 root 的批准没有登记它，
+      // 所以第二个会话仍走确认。
+      expect(asked).toHaveLength(2);
+      expect(asked[0]?.toolName).toBe(ASKED_TOOL);
+      expect(asked[1]?.toolName).toBe(ASKED_TOOL);
     } finally {
       await host.dispose();
     }
@@ -155,7 +179,7 @@ describe("真实宿主：显式 root 的官方用户确认（pre-execute → app
       assert.ok(outcome.isError);
 
       // dsh-tools 的 serviceAsk：审批服务缺席 ⇒ deny，reason 取 ask.reason。
-      expect(host.textOf(outcome)).toContain("指定了一个既不是本会话工作区");
+      expect(host.textOf(outcome)).toContain("同一目录树");
     } finally {
       await host.dispose();
     }

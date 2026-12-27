@@ -17,7 +17,7 @@ import { versionAtLeast } from "./zg-version.ts";
 // 只渲染这三位的投影（引用 + 维度，见 src/client-entry.ts），所以「哪档模型多大、要什么
 // 后端」是**选型说明**而不是文案：它写在下面的分组注释里，不另立一张没有消费者的双语字典。
 //
-// 版本能力分层（2026-12 核对）：`zg --help models` 现量的 0.3.1 目录是 12 个本地 +
+// 版本能力分层：`zg --help models` 现量的 0.3.1 目录是 12 个本地 +
 // 3 个远程；`local/embeddinggemma-2`、`qwen/qwen3.7-text-embedding-flash` 与运行时
 // `http/<名称>` 自定义模型是 0.3.1 之后才合入的 HEAD 能力（http 见上游提交 e0c09420，
 // 未进入 v0.3.1）。静态全表仍是「已知引用闭集」，但**卡片与命令构造是否放行**由

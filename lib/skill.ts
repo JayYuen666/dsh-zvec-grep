@@ -1,4 +1,4 @@
-// lib/skill.ts —— 把完整检索规则注册成一枚**虚拟 skill**（rc.2 的 `ctx.skills.register()`）。
+// lib/skill.ts —— 把完整检索规则注册成一枚虚拟 skill（宿主 skills 服务的注册接口）。
 //
 // 为什么要有这一层：规则全文（messages.routingText）原本整段常驻 systemPrompt，每种语言
 // 2.4–3.0KB，每个会话都要背。而其中真正会被门禁拒绝的只有少数几条（先 zg_search、root

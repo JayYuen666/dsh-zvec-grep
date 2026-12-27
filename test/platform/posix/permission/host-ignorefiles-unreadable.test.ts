@@ -7,12 +7,7 @@
 //
 // 跨平台能跑的两档（相对/绝对写法、文件不存在）留在 test/host.test.ts 的同名 describe 里；
 // 真 zg 那一档（同一个 000 文件交给真命令行）在 test/platform/posix/permission/
-// host-ignorefiles-real-unreadable.test.ts。编辑声明（fact-gate）：受影响公共面 = 无（纯用例文件，
-// 未改任何导出）；需同步改的测试 = 无（本文件只是从 test/platform/posix/ 移到 permission/ 子目录，
-// 相对 import 由 ../../host-harness.ts 改为 ../../../host-harness.ts）；需同步改的文档 = 无。
-// 逐字引用的用户指令：「平台/权限语义（win32 的 mode 与符号链接、darwin 专属行为、root 下造不出
-// 不可读文件、ELOOP 不可用）→ 把该用例或整组移进 test/platform/<平台>/ 目录，vitest.config.ts 按谓词
-// 追加排除路径。」
+// host-ignorefiles-real-unreadable.test.ts。
 import { describe, it } from "vitest";
 import assert from "node:assert/strict";
 import { chmodSync, writeFileSync } from "node:fs";

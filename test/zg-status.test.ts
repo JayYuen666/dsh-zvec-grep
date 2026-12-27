@@ -57,6 +57,37 @@ describe("parseZgStatusOutput", () => {
     assert.equal(parsed.indexVersion, 2);
   });
 
+  it("zg 0.3.1 的旧 manifestVersion 普通状态不打印版本，--debug 诊断给出 1→2", () => {
+    const normal = [
+      "Coverage    Unavailable (rebuild required)",
+      "",
+      "Embedding   Not configured",
+      "FTS         Not configured",
+      "",
+      "Storage     .zvec-grep/index",
+    ].join("\n");
+    const normalParsed = parseZgStatusOutput(normal);
+    assert.equal(normalParsed.rebuildRequired, true);
+    assert.equal(normalParsed.indexVersion, undefined);
+    assert.equal(normalParsed.unsupportedVersion, undefined);
+
+    const debug = [
+      "Status diagnostics: {",
+      '  "state": "rebuild_required",',
+      '  "compatibility": {',
+      '    "status": "rebuild_required",',
+      '    "actual_version": 1,',
+      '    "expected_version": 2,',
+      '    "reason": "unsupported index version 1; expected 2"',
+      "  }",
+      "}",
+    ].join("\n");
+    const debugParsed = parseZgStatusOutput(debug);
+    assert.equal(debugParsed.rebuildRequired, true);
+    assert.equal(debugParsed.indexVersion, 1);
+    assert.deepEqual(debugParsed.unsupportedVersion, { actual: 1, expected: 2 });
+  });
+
   it("mcp JSON 的 snake_case index_version 与嵌套 index 对象可解析", () => {
     const flat = parseZgStatusOutput(JSON.stringify({ status: "ready", index_version: 3 }));
     assert.equal(flat.indexVersion, 3);

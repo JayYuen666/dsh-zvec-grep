@@ -2,6 +2,24 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The deviations below are deliberate: version headings carry no release date (publish times are recorded by the registry — `npm view <package> time`), and a release may add sections beyond the standard six, such as `Not changed, deliberately` and `Earlier`.
 
+## 0.2.2
+
+### 宿主 `0.4.0-rc.1` 适配与审批语义修复
+
+#### Changed
+
+- **宿主线前移到 `0.4.0-rc.1`。** `engines.dsh`、dsh 家族 peer 与精确 devDependencies 统一到 `0.4.0-rc.1`，`@deepseek-ai/cordis` 到 `4.3.0`；`cordis.patch.yml`、锁文件、两份 README 与发布断言同步。
+- **共享依赖下限对齐 `^0.3.10`。** 伞根 catalog、两份 README 与发布清单使用同一范围；`0.3.10` 是首个对齐宿主 `0.4.0-rc.1` 线的版本，当前代码依赖的设置卡、远程服务、门禁基线和构建辅助接口均以该版本为发布下限。
+- **显式 root 批准只对当次调用生效。** `host.ts` 的 `rootOf` 不再写入观测目录账本；`trackObservedRoot` 只登记会话工作目录，该目录可在 24 小时 TTL 内跨调用复用。设置卡候选说明、四个 root 参数描述、审批弹窗与中英文文案同步为“单次确认不登记为可复用授权”，`src/ui-messages.ts`、`lib/messages.ts`、`README.md`、`README.zh-CN.md` 一致。
+- **测试反向锁定单次批准语义。** `test/host.test.ts`、`test/integration/guards-approval.test.ts`、`test/messages.test.ts` 覆盖两次调用分别询问、拒绝不登记、重建候选只收观测 cwd 等路径；`scripts/gates.mjs` 与 `test/host-harness.ts` 同步。
+- **普通检索与关系查询的参数上限对齐 zg 0.3.1。** `zg_search`、`zg_callers`、`zg_callees` 的参数说明写明 `1-50`，执行前校验、设置项和中英文错误文案共用同一区间；README 与测试同步。当前宿主工具 Schema 子集不支持 `minimum`/`maximum`，因此不写入会被注册器拒绝的数值关键字。
+- **旧索引重建提示对齐 zg 0.3.1 实测行为。** 普通状态可能只显示 `Coverage Unavailable (rebuild required)`，版本原因出现在 `--debug` 诊断中；检索与关系查询分别给出固定不兼容报告、`ZG.ENGINE.INDEX_INCOMPATIBLE` 和 `zg --index --rebuild <root>`。状态注记不再把所有重建原因笼统描述为索引数据不完整，README、中英文案和测试同步。
+
+#### Fixed
+
+- **外部鉴权 daemon 的 token 加载晚于首次探活和 CLI 调用。** 插件 apply 时异步只读持久化 token，首次 HTTP 就绪探测、`zg_index`、`zg_search`、`zg_status`、`zg_callers`、`zg_callees` 和后台索引在构造子进程环境前共享同一加载结果；内存尚无 token 时，业务命令还会同步兜底读取一次，并发首次调用合并为一次文件读取。只读版本与 help 探测不额外读取 token 文件。既有合法 token 不会被只读加载覆盖，文件缺失、不可读或形状非法时继续走无 token 的既有路径，加载失败不阻塞插件注册或卡片首屏。拉起失败后内存 token 立即收回，卸载不会从仍保留的磁盘文件重新读取并停止 daemon。卡片 `zvecGrepRebuild.roots()` 因此会在外部 token daemon 已就绪时返回 `serverReady: true`；token 不进入设置描述、Remote 响应、工具参数、作业名或日志。
+- **支持 `ZVEC_GREP_SERVER_TOKEN_FILE`，并区分外部凭据文件与插件自管文件。** 凭据优先级对齐 zg 0.3.1 的 Rust 命令路径：直接 `ZVEC_GREP_SERVER_TOKEN` 存在时优先（包括空字符串），否则使用 `ZVEC_GREP_SERVER_TOKEN_FILE`，两者均未配置时才读取插件默认的 `<ZVEC_GREP_HOME 或 ~/.zvec-grep>/dsh-zvec-grep.token`。直接 token 不会被文件内容覆盖；显式文件的原始路径会转发给 zg CLI、后台索引和 `zg --server on` 子进程。外部文件只供插件读取，不写入、不删除、不重建、不进入 O_EXCL 认领或卸载清理，也不会停止对应 daemon；缺失、不可读或内容非法时，插件的 HTTP/MCP 探测按无凭据继续，而 zg 子进程仍可按上游规则报告显式文件错误。转发给 zg 的原始相对路径由对应子进程按该次业务命令的工作目录解析；插件首次成功读取后按来源缓存 token，同一进程切换工作目录且相对文件指向不同内容时，跨工作区配置应使用绝对路径。卡片全局探活按插件进程工作目录解析。插件自管默认文件的损坏内容仍只在 `transport=mcp` 的自启认领路径删除并重建；只读预热、业务 CLI 兜底和卸载清理不会删除它。token 校验改为与 Rust 一致的至少 32 字符且不含 ASCII 控制字符，文件首尾空白由读取层 trim，内部空格允许。zg 源码中的 TypeScript 旧服务端实现对空直接变量使用 truthy 判断，而 Rust daemon/CLI 使用变量是否存在判断；本包当前对齐实际 `zg --server` 命令使用的 Rust 行为。
+
 ## 0.2.1
 
 ### Added

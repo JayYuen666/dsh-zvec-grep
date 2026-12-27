@@ -491,7 +491,7 @@ export interface MockCtx {
   };
   systemPrompt: { section: (sec: { name: string; order: number; text: string }) => void };
   timerCalls: { fn: () => void; ms: number }[];
-  timer: { timeout: (fn: () => void, ms: number) => () => void };
+  std: { timer: { timeout: (fn: () => void, ms: number) => () => void } };
   get: (name: string) => unknown;
   /** 官方服务注册口（Remote 服务构造时用）；替身只把它存进 services。 */
   reflect: { provide: (name: string, instance: unknown) => () => void };
@@ -654,7 +654,7 @@ export function incompleteHosts(): unknown[] {
     shell: { resolve: noop, execute: noop },
     tools: { register: noop, guard: noop },
     systemPrompt: { section: noop },
-    timer: { timeout: noop },
+    std: { timer: { timeout: noop } },
     get: noop,
     on: () => noop,
   };
@@ -664,7 +664,7 @@ export function incompleteHosts(): unknown[] {
     "host",
     {},
     { ...full, get: 0 },
-    { ...full, timer: {} },
+    { ...full, std: { timer: {} } },
     { ...full, shell: { ...full.shell, execute: undefined } },
     { ...full, tools: { ...full.tools, guard: 0 } },
     { ...full, systemPrompt: { ...full.systemPrompt, section: null } },
@@ -958,12 +958,14 @@ export function makeCtx(): MockCtx {
       },
     },
     timerCalls: [],
-    timer: {
-      timeout(fn: () => void, ms: number) {
-        ctx.timerCalls.push({ fn, ms });
-        return () => {
-          void 0;
-        };
+    std: {
+      timer: {
+        timeout(fn: () => void, ms: number) {
+          ctx.timerCalls.push({ fn, ms });
+          return () => {
+            void 0;
+          };
+        },
       },
     },
     get(name: string): unknown {
@@ -1186,9 +1188,10 @@ export function askExec(
   root: unknown,
   cwd: string | undefined,
   rawArguments?: unknown,
+  sessionId = "s1",
 ): GuardExec {
   const { signal } = new AbortController();
-  const session = cwd === undefined ? undefined : { id: "s1", header: { cwd } };
+  const session = cwd === undefined ? undefined : { id: sessionId, header: { cwd } };
   return {
     name,
     arguments: rawArguments ?? (root === undefined ? {} : { root }),

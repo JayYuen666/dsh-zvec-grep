@@ -3,8 +3,7 @@
 // 为什么要有：oxlint 的 node/no-sync 把写盘那一组（mkdirSync / mkdtempSync / rmSync /
 // writeFileSync / chmodSync）只在本仓 oxlint.config.ts 点名的文件里豁免，因此这道门与 lint
 // 有一条重叠。它仍然独立存在，因为期望值写死在这里、不从 scope 表派生：将来谁把某枚写侧 API
-// 的豁免扩进 lib/ 或 host.ts，lint 会安静下来，这道门照样红。README 承诺「The package itself
-// writes no files」，判据就落在这份名单上（测试文件豁免——夹具要在临时目录造文件）。
+// 的豁免扩进 lib/ 或 host.ts，lint 会安静下来，这道门照样红。README 的写盘边界是：token 等插件状态由专门模块持久化；本门禁扫描的是同步写盘 API，测试夹具不在生产源码收集面内。
 //
 // 收集器与调用形状在 test/sync-write-support.ts（探测要驱动同一份实现）。
 import { readFile } from "node:fs/promises";
@@ -58,7 +57,7 @@ describe("生产源码不写盘（写侧豁免只落在本仓点名的文件里�
     assert.deepEqual(
       offenders,
       [],
-      "生产源码不得调用写盘同步 API（README 承诺包内不写盘）；确有需要先在 oxlint.config.ts 的 syncIoScopes 里按文件登记并说明理由",
+      "生产源码不得调用同步写盘 API；token 等异步持久化应放在专门模块，确需同步写盘时先在 oxlint.config.ts 的 syncIoScopes 里按文件登记并说明理由",
     );
   });
 });

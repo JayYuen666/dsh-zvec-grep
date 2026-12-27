@@ -395,21 +395,25 @@ export interface ZvecGrepMessages {
 
 /** 中文侧「绝对路径 + 可操作范围」那句共用文案（四个 root 参数同义、同一份判据）。 */
 const ABSOLUTE_ROOT_HINT_ZH =
-  "工作区绝对路径（可选：缺省=当前会话工作区；显式传入时须在本会话可操作范围内——" +
-  "会话工作区本身、其上级或下级、或本会话已登记过的工作区）";
+  "工作区绝对路径（可选：缺省=当前会话工作区；显式传入时须在可操作范围内——" +
+  "当前会话工作区本身、其上级或下级目录，或本 daemon 观测到的会话工作目录）。" +
+  "已观测的会话工作目录可跨调用复用；单次用户确认仅对当次调用有效，" +
+  "不会登记为可复用授权，下一次调用仍按同一判据处理。";
 
 /** 英文侧「绝对路径 + 可操作范围」那句共用文案（四个 root 参数同义）。 */
 const ABSOLUTE_ROOT_HINT =
   "Absolute workspace path (optional: default = current session workspace; when passed explicitly it " +
-  "must stay inside this session's operable scope — the workspace itself, its parents or children, " +
-  "or a workspace this session already registered)";
+  "must stay inside the operable scope — the current session workspace itself, its parents or " +
+  "children, or a session workspace this daemon has observed). Observed session working directories " +
+  "remain reusable across calls; a one-time user confirmation applies to that call only, is not " +
+  "saved as a reusable grant, and later calls are evaluated by the same rules.";
 
 export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
   zh: {
     searchToolDescription:
-      "对已建索引的工作区做语义/混合检索（BM25+向量+RRF），用于精确查找无法回答的问题：架构、调用链、依赖、生命周期、数据流/控制流、设计意图、跨文件对比与综合。已知符号名要查谁调用它或它调用谁时，改用 zg_callers / zg_callees（要求该根已开启图索引）；符号名未知或问题跨多个符号时仍先用本工具定位。root 缺省为当前会话工作区；显式传入时必须落在本会话可操作范围内（会话工作区本身、它的上级或下级目录，或本会话已登记过的工作区）。检索会自动同步既有索引的新鲜度（--refresh wait），因此改完代码无需先手动 zg_index 也能搜到新内容；从未建索引的 root 也不会被静默建索引：调用会改走穷举词法检索，并在结果里显式声明这一点。每个命中都带**有界源码片段**（--preview short：锚点行 + 少量上下文），足够时视为已读证据，需要更多上下文再 read。精确字面/正则/文件名/报错串查找请用原生 grep/glob。大型工作区请用 globs/fileTypes 缩小范围，否则可能超时。至少提供 query/queries/fts/vector 之一。已建索引的工作区 grep/rg 受 search-first 门禁约束：每次成功的 zg_search 会为当前会话解锁 grepBudgetPerSearch 次 grep/rg（unlockWindowMin 分钟内有效），配额用尽或过期后需换一个更准确的 query/fts 重新检索。",
+      "对已建索引的工作区做语义/混合检索（BM25+向量+RRF），用于精确查找无法回答的问题：架构、调用链、依赖、生命周期、数据流/控制流、设计意图、跨文件对比与综合。已知符号名要查谁调用它或它调用谁时，改用 zg_callers / zg_callees（要求该根已开启图索引）；符号名未知或问题跨多个符号时仍先用本工具定位。root 缺省为当前会话工作区；显式传入时必须落在可操作范围内（当前会话工作区本身、它的上级或下级目录，或本 daemon 观测到的会话工作目录）。检索会自动同步既有索引的新鲜度（--refresh wait），因此改完代码无需先手动 zg_index 也能搜到新内容；从未建索引的 root 也不会被静默建索引：调用会改走穷举词法检索，并在结果里显式声明这一点。每个命中都带**有界源码片段**（--preview short：锚点行 + 少量上下文），足够时视为已读证据，需要更多上下文再 read。精确字面/正则/文件名/报错串查找请用原生 grep/glob。大型工作区请用 globs/fileTypes 缩小范围，否则可能超时。至少提供 query/queries/fts/vector 之一。已建索引的工作区 grep/rg 受 search-first 门禁约束：每次成功的 zg_search 会为当前会话解锁 grepBudgetPerSearch 次 grep/rg（unlockWindowMin 分钟内有效），配额用尽或过期后需换一个更准确的 query/fts 重新检索。",
     indexToolDescription:
-      "为工作区 root 创建/增量更新/重建/删除持久检索索引（建后 zg_search 才可用）。仅在用户明确要求建/重建/删索引时调用，且 confirm 必须为 true；绝不静默建索引。root 缺省为当前会话工作区；显式传入时必须落在本会话可操作范围内——会话工作区本身、它的上级或下级目录，或本会话已登记过的工作区；其余绝对路径一律拒绝（一个合法绝对路径不构成授权）。embedding 默认用设置里的 defaultEmbedding，也可显式指定：本地候选清单内的模型直接可选；远程模型（qwen/*，或已在 zg 全局 config.json 的 models 表里定义的 http/<名称>）仅在用户于部署配置里打开 allowRemoteEmbedding 后可选（远程 embedding 会把工作区内容送到外部端点，首次索引还需用户执行一次 zg --auth grant 授权，模型侧无法开启）；切换 embedding 需 rebuild=true 才重新生效。graph 控制图索引：true 开启、false 关闭、省略保留已保存的设置（新索引默认关闭）；既有索引改变 graph 需 rebuild=true 才生效，开启后 zg_callers / zg_callees 可用。删除传 drop=true。要清掉这个根继承来的文件选择设置传 resetPaths=true。",
+      "为工作区 root 创建/增量更新/重建/删除持久检索索引（建后 zg_search 才可用）。仅在用户明确要求建/重建/删索引时调用，且 confirm 必须为 true；绝不静默建索引。root 缺省为当前会话工作区；显式传入时必须落在可操作范围内——当前会话工作区本身、它的上级或下级目录，或本 daemon 观测到的会话工作目录；其余绝对路径一律拒绝（一个合法绝对路径不构成授权）。用户对当次调用的确认不登记为可复用授权。embedding 默认用设置里的 defaultEmbedding，也可显式指定：本地候选清单内的模型直接可选；远程模型（qwen/*，或已在 zg 全局 config.json 的 models 表里定义的 http/<名称>）仅在用户于部署配置里打开 allowRemoteEmbedding 后可选（远程 embedding 会把工作区内容送到外部端点，首次索引还需用户执行一次 zg --auth grant 授权，模型侧无法开启）；切换 embedding 需 rebuild=true 才重新生效。graph 控制图索引：true 开启、false 关闭、省略保留已保存的设置（新索引默认关闭）；既有索引改变 graph 需 rebuild=true 才生效，开启后 zg_callers / zg_callees 可用。删除传 drop=true。要清掉这个根继承来的文件选择设置传 resetPaths=true。",
     statusToolDescription:
       "查询工作区 root 的索引状态（是否已建、覆盖范围 Coverage、embedding、FTS、存储占用与活动任务）。用于索引缺失/失败/取消后的诊断或显式进度监控；普通搜索前不要调用。",
     callersToolDescription:
@@ -510,8 +514,9 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
       "3. 证据足够即停止搜索，不为重复确认而重复相似查询或扩大排查。",
       "4. zg_index 仅在用户明确要求建/重建/删索引时调用，且 confirm 必须为 true；绝不静默建索引。",
       "5. 新建索引用用户选定的 embedding，未选定时不得臆测；切换 embedding 需 rebuild 才生效。",
-      "6. zg_* 的 root 可省略：缺省为当前会话工作区（绝对路径）。显式传入时必须落在本会话可操作范围内——" +
-        "会话工作区本身、它的上级或下级目录，或本会话已登记过的工作区；其余绝对路径会被拒绝。",
+      "6. zg_* 的 root 可省略：缺省为当前会话工作区（绝对路径）。显式传入时必须落在可操作范围内——" +
+        "当前会话工作区本身、它的上级或下级目录，或本 daemon 观测到的会话工作目录；其余绝对路径会被拒绝。" +
+        "对单次调用的用户确认只放行该次调用，不登记为可复用授权。",
     ].join("\n"),
     routingSummary: [
       "# zvec-grep（zg）工作区检索规则",
@@ -528,8 +533,9 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
         "（那要先下载 embedding 权重）。穷举检索不发放 grep/rg 配额。",
       "- zg_index 仅在用户明确要求建/重建/删索引时调用，且 confirm 必须为 true；绝不静默建索引。",
       "- zg_status 只在诊断索引缺失/失败/取消或显式监控进度时调用，普通搜索前不要调。",
-      "- zg_* 的 root 可省略：缺省为当前会话工作区（绝对路径）。显式传入时必须落在本会话" +
-        "可操作范围内——工作区本身、它的上级或下级目录，或本会话已登记过的工作区；其余绝对路径被拒绝。",
+      "- zg_* 的 root 可省略：缺省为当前会话工作区（绝对路径）。显式传入时必须落在" +
+        "可操作范围内——当前工作区本身、它的上级或下级目录，或本 daemon 观测到的会话工作目录；" +
+        "其余绝对路径被拒绝。对单次调用的用户确认只放行该次调用，不登记为可复用授权。",
       "",
       "配额算法、重建流程、embedding 选择、检索结果的证据判读等完整规则见 skill `zvec-grep`" +
         "（用 skill 工具按名加载）。",
@@ -582,8 +588,10 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
       " 若刷新反复失败（报告里出现 `read only mode` 一类写入被拒的措辞），那是该索引自身的" +
       '状态问题，重建即可恢复：zg_index(root="…", confirm=true, rebuild=true)。',
     statusIndexRebuildRequired:
-      "[zvec-grep] zg 报告该工作区的索引需要重建{version}。索引格式与当前 zg 不匹配" +
-      "（例如旧版 indexVersion）或索引数据不完整时，语义检索与依赖索引的查询都不会正常返回；" +
+      "[zvec-grep] zg 报告该工作区的索引需要重建{version}。zg 0.3.1 遇到旧版清单或不兼容索引时，" +
+      "普通状态可能只显示 `Coverage Unavailable (rebuild required)`；索引检索和关系查询会失败，" +
+      "并输出 `This index is incompatible with the current version of zg.` 以及 " +
+      "`zg --index --rebuild <root>`。" +
       '请执行 zg_index(root="…", confirm=true, rebuild=true) 重建，或在设置卡的工作区重建面板操作。',
     checkReadyDescription:
       "就绪判定：就绪报告照常给出，另行判定索引是否 ready 并在结论里明说。未就绪不是执行失败，报告仍会返回",
@@ -598,8 +606,8 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
       "{root} 已有一条重建在进行中，本次未执行——并发重建会互相顶掉并双双失败。" +
       "请等它结束后再试，或用 zg_status 查看那条重建的状态。",
     rootNotAuthorized:
-      "root 未获授权：{root} 不在本会话可操作范围内（当前会话工作区：{cwd}）。" +
-      "只能检索/建索引本会话工作区本身、它的上级或下级目录，以及本会话已登记过的工作区。" +
+      "root 未获授权：{root} 不在可操作范围内（当前会话工作区：{cwd}）。" +
+      "只能检索/建索引当前会话工作区本身、它的上级或下级目录，以及本 daemon 观测到的会话工作目录。" +
       "若确实需要另一个工作区，请让用户新开一个会话到那里。",
     rootNoSession: "（无会话工作区）",
     deniedFailure:
@@ -607,11 +615,13 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
       "请换工作区或让用户批准更宽的文件策略。{detail}",
     notInstalledFailure: "zg 未安装或不在 PATH：请先 `npm install -g @zvec/zvec-grep`。{detail}",
     rootApprovalReason:
-      "模型为 {root} 指定了一个既不是本会话工作区、也不是本会话登记过的工作区" +
-      "（当前会话工作区：{cwd}）。该路径会把这个目录的内容读进上下文。",
+      "模型为 {root} 指定的路径与当前会话工作区位于同一目录树，但不是工作区本身，" +
+      "也不是本 daemon 观测到的会话目录（当前会话工作区：{cwd}）。" +
+      "该路径会把这个目录的内容读进上下文。",
     rootApprovalPrompt:
-      "允许这一次对 {root} 建立/读取 zg 索引吗？该目录的内容会进入本次会话上下文，" +
-      "且只对这一次调用生效。",
+      "允许这一次对 {root} 建立/读取 zg 索引吗？该目录的内容会进入本次会话上下文。" +
+      "批准仅对本次调用生效，不会登记为可复用授权；下一次调用仍按当前规则判断，" +
+      "满足询问条件时会再次请求确认。",
     zgVersionTooOld:
       "zg 版本过低：当前 {actual}，本插件要求 >= {minimum}。本插件下发的命令形态与旗标名按该版本书写，太老的 zg 可能把命令当成别的东西执行、给出看起来正常实则什么都没查的结果——所以在发命令前就停在这里。请先升级：`npm install -g @zvec/zvec-grep@latest`，然后重试。",
     genericFailure: "zg 执行失败（exit={exit}）{detail}",
@@ -780,10 +790,10 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
       "Create / incrementally update / rebuild / delete the persistent search index for workspace " +
       "root (zg_search only works after that). Call it only when the user explicitly asks to " +
       "build/rebuild/drop the index, and confirm must be true; never index silently. root defaults " +
-      "to the current session workspace; another absolute path is allowed only when this session " +
-      "can already reach it — a workspace or a parent/child of one this session has opened, or " +
-      "one this session already registered — and anything else is refused (a path merely " +
-      "existing is not an authorization). embedding defaults to the configured defaultEmbedding " +
+      "to the current session workspace; another absolute path is allowed only inside the operable " +
+      "scope — the current workspace or a parent/child of it, or a session workspace this daemon has " +
+      "observed — and anything else is refused (a path merely existing is not an authorization). " +
+      "A user confirmation for a single call is not saved as a reusable grant. embedding defaults to the configured defaultEmbedding " +
       "and may be set explicitly: local catalog models are always selectable; remote models " +
       "(qwen/*, or http/<name> defined in the models table of the zg global config.json) are " +
       "selectable only after the user turns on allowRemoteEmbedding in the deployment config " +
@@ -952,9 +962,9 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
       "5. Use the embedding the user picked for a new index; never guess when none was chosen. " +
         "Switching embedding requires rebuild to take effect.",
       "6. root may be omitted for zg_* tools: it defaults to the current session workspace (absolute " +
-        "path). When passed explicitly it must stay inside this session's operable scope — the " +
-        "workspace itself, its parents or children, or a workspace this session already registered; " +
-        "any other absolute path is rejected.",
+        "path). When passed explicitly it must stay inside the operable scope — the current workspace " +
+        "itself, its parents or children, or a session workspace this daemon has observed; any other " +
+        "absolute path is rejected. A confirmation for one call is not registered as a reusable grant.",
     ].join("\n"),
     routingSummary: [
       "# zvec-grep (zg) workspace search rules",
@@ -979,9 +989,10 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
       "- Call zg_status only to diagnose a missing/failed/cancelled index or to watch progress " +
         "explicitly; not before a normal search.",
       "- root may be omitted for zg_* tools: it defaults to the current session workspace " +
-        "(absolute path). When passed explicitly it must stay inside this session's operable " +
-        "scope — the workspace itself, its parents or children, or a workspace this session " +
-        "already registered; any other absolute path is rejected.",
+        "(absolute path). When passed explicitly it must stay inside the operable scope — the " +
+        "current workspace itself, its parents or children, or a session workspace this daemon " +
+        "has observed; any other absolute path is rejected. A confirmation for one call is not " +
+        "registered as a reusable grant.",
       "",
       "The full rules (quota arithmetic, rebuild flow, embedding choice, how to read result " +
         "evidence) live in the skill `zvec-grep`: load it by name with the skill tool.",
@@ -1047,10 +1058,12 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
       " If refreshes keep failing (wording like `read only mode` means writes are refused), that is " +
       'the index\'s own state — rebuild it to recover: zg_index(root="…", confirm=true, rebuild=true).',
     statusIndexRebuildRequired:
-      "[zvec-grep] zg reports that this workspace index must be rebuilt{version}. A format mismatch " +
-      "(such as an older indexVersion) or incomplete index data prevents semantic and index-backed " +
-      'queries from returning normally. Rebuild with zg_index(root="…", confirm=true, rebuild=true), ' +
-      "or use the workspace rebuild panel in settings.",
+      "[zvec-grep] zg reports that this workspace index must be rebuilt{version}. With zg 0.3.1, " +
+      "an older manifest or incompatible index may appear only as " +
+      "`Coverage Unavailable (rebuild required)` in normal status output; indexed searches and " +
+      "relationship queries fail with `This index is incompatible with the current version of zg.` " +
+      "and suggest `zg --index --rebuild <root>`. Rebuild with " +
+      'zg_index(root="…", confirm=true, rebuild=true), or use the workspace rebuild panel in settings.',
     checkReadyDescription:
       "Readiness verdict: the readiness report is still returned, and the tool additionally states " +
       "whether the index is ready. Not-ready is not an execution failure — the report still comes back",
@@ -1072,10 +1085,10 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
       "a rebuild of {root} is already running, so this call was not executed — concurrent rebuilds " +
       "cancel each other. Retry after it finishes, or check it with zg_status.",
     rootNotAuthorized:
-      "root is not authorized: {root} is outside this session's operable scope (session workspace: {cwd}). " +
-      "Only this session's workspace, its parents and children, and workspaces already registered by " +
-      "this session may be searched or indexed. To work on another workspace, ask the user to start a " +
-      "new session there.",
+      "root is not authorized: {root} is outside the operable scope (session workspace: {cwd}). " +
+      "Only the current session workspace, its parents and children, and session workspaces this " +
+      "daemon has observed may be searched or indexed. To work on another workspace, ask the user to " +
+      "start a new session there.",
     rootNoSession: "(no session workspace)",
     deniedFailure:
       "zg failed (exit={exit}): {denied} — this search target is outside what the session may read " +
@@ -1083,12 +1096,14 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
     notInstalledFailure:
       "zg is not installed or not on PATH: run `npm install -g @zvec/zvec-grep` first. {detail}",
     rootApprovalReason:
-      "the model named {root} for this call, which is neither the current session workspace " +
-      "nor a workspace this session registered (current session workspace: {cwd}). That path reads " +
-      "that directory's content into the conversation context.",
+      "the model named {root} for this call. The path lies in the same directory tree as the current " +
+      "session workspace, but it is not the workspace itself or a session directory this daemon has " +
+      "observed (current session workspace: {cwd}). That path reads that directory's content into " +
+      "the conversation context.",
     rootApprovalPrompt:
       "Allow this one call to build/read the zg index for {root}? Its content enters this session's " +
-      "context, and the permission covers this single call only.",
+      "context. The approval applies to this call only and is not saved as a reusable grant; a later " +
+      "call is judged again and may ask for confirmation again.",
     zgVersionTooOld:
       "zg is too old: found {actual}, this plugin requires >= {minimum}. The command shape and flag " +
       "names this plugin sends are written against that version, and an older zg may execute them " +

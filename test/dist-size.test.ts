@@ -18,10 +18,7 @@ import { describe, it } from "vitest";
 const pkgDir = path.join(import.meta.dirname, "..");
 
 /** host 半产物体积预算（取实测值加余量后的整数档）。宿主按包名载入它，这些字节是真实的装载成本。 */
-// 0.3.0 适配新增 lib/daemon-client.ts（MCP/HTTP 客户端）与 lib/daemon-args.ts（参数映射）
-// 两个切面，host.js 随之抬到 ~252KB；预算按演进抬到 270KB，不是放任增长（超它仍红）。
-// Windows 支持又加入双档路径归一（lib/platform.ts、win32 的盘符/UNC 与 pwsh 切词）、
-// 会话池与 token 认领，实测 ~282KB；预算按同一口径抬到 310KB。
+// 阈值是预留余量，不是当前产物读数；新增运行期切面、平台分支或鉴权逻辑后，按当期构建体积重设。
 const HOST_BUDGET_BYTES = 310_000;
 /** client 半产物体积预算（取实测值加余量后的整数档）。浏览器侧加载，按平台单独计账。
  *  shared 客户端行改为 external 并开启 minify 后实测 23,818 B；shared card-ui 的字节
@@ -29,8 +26,7 @@ const HOST_BUDGET_BYTES = 310_000;
 const CLIENT_BUDGET_BYTES = 30_000;
 
 /** 下限：只卡「别超」时，构建异常只写出空文件或残片会让 `bytes <= budget` 永远成立。
- *  取值远低于当期实测（host.js 299,104 B / client.js 23,818 B），正常演进不会撞到；
- *  撞到它就说明产物不是「变快了」而是「变没了」。 */
+ *  取值低于正常构建产物；构建流程或最小有效产物发生变化时同步重设。 */
 const HOST_FLOOR_BYTES = 120_000;
 const CLIENT_FLOOR_BYTES = 12_000;
 

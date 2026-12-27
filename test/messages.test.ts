@@ -68,8 +68,7 @@ describe("两语字典同源", () => {
       assert.ok(MESSAGES.zh[key].length > 0, `zh.${key} 为空`);
       assert.ok(MESSAGES.en[key].length > 0, `en.${key} 为空`);
     }
-    // 全量遍历而不是抽查两条：en 侧当场实测 138 条，混进中文（多半是从 zh 复制后没翻完）的
-    // 那一条只有在这里被点名才会被拦住；抽查写法等于让其余条目无人看守。
+    // 全量遍历而不是抽查两条；英文条目混入中文时，只有这里会点名拦截。
     for (const key of KEYS) {
       assert.doesNotMatch(MESSAGES.en[key], CJK_RESIDUE, `en.${key} 残留中文`);
     }
@@ -115,8 +114,8 @@ describe("两语字典同源", () => {
 });
 
 describe("root 参数描述与实际放行范围一致", () => {
-  // 四个工具走同一个 rootOf()，放行路径是同三条：会话工作区本身、其上级/下级、
-  // 本会话已登记过的工作区。描述少写一条，模型就会以为某条合法路径被拒而绕路。
+  // 四个工具走同一个 rootOf()，放行路径是同三条：当前会话工作区本身、其上级/下级、
+  // daemon 观测到的会话目录。描述少写一条，模型就会以为某条合法路径被拒而绕路。
   it("zh 四个 root 描述逐字相同", () => {
     assert.equal(MESSAGES.zh.rootStatusDescription, MESSAGES.zh.rootSearchDescription);
     assert.equal(MESSAGES.zh.rootIndexDescription, MESSAGES.zh.rootSearchDescription);
@@ -130,17 +129,43 @@ describe("root 参数描述与实际放行范围一致", () => {
   });
 
   it("三条放行路径在两语文案里都点名了", () => {
-    // 按语言各判各的短语：交替正则（/本会话已登记|already registered/）会让 en 文案里混进
-    // 中文短语也通过，与上面那条「en 不残留中文」的全量遍历规则不一致。
+    // 按语言各判各的短语：交替正则会让英文文案里混进中文短语也通过，与上面那条
+    // 「en 不残留中文」的全量遍历规则不一致。
     // 三条路径都点：少断一条，模型就会以为某条合法路径被拒而绕路（用例名承诺的是三条）。
     const zh = MESSAGES.zh.rootSearchDescription;
-    assert.match(zh, /会话工作区本身/u, "zh 缺「会话工作区本身」这条");
+    assert.match(zh, /当前会话工作区本身/u, "zh 缺「当前会话工作区本身」这条");
     assert.match(zh, /上级或下级/u, "zh 缺「上级或下级」这条");
-    assert.match(zh, /本会话已登记/u, "zh 缺「本会话已登记」这条");
+    assert.match(zh, /本 daemon 观测到的会话工作目录/u, "zh 缺「daemon 观测到的会话工作目录」这条");
     const en = MESSAGES.en.rootSearchDescription;
-    assert.match(en, /the workspace itself/iu, "en 缺 the workspace itself 这条");
+    assert.match(en, /the current session workspace itself/iu, "en 缺 the workspace itself 这条");
     assert.match(en, /parents or children/iu, "en 缺 parents or children 这条");
-    assert.match(en, /already registered/iu, "en 缺 already registered 这条");
+    assert.match(
+      en,
+      /a session workspace this daemon has observed/iu,
+      "en 缺 daemon-observed session workspace 这条",
+    );
+  });
+
+  it("显式 root 的批准只对当次调用有效，且不登记为可复用授权", () => {
+    const zhPrompt = MESSAGES.zh.rootApprovalPrompt;
+    assert.match(zhPrompt, /仅对本次调用生效/u, "zh 弹窗缺「仅对本次调用生效」");
+    assert.match(zhPrompt, /不会登记为可复用授权/u, "zh 弹窗缺「不登记为可复用授权」");
+    assert.match(zhPrompt, /再次请求确认/u, "zh 弹窗缺「下次重新询问」");
+
+    const enPrompt = MESSAGES.en.rootApprovalPrompt;
+    assert.match(enPrompt, /applies to this call only/iu, "en prompt lacks single-call scope");
+    assert.match(
+      enPrompt,
+      /not saved as a reusable grant/iu,
+      "en prompt lacks reusable-grant disclaimer",
+    );
+    assert.match(enPrompt, /may ask for confirmation again/iu, "en prompt lacks re-ask wording");
+
+    // 拒绝理由只描述 daemon 观测目录，不再说「本会话登记」；单次批准不进白名单。
+    assert.match(MESSAGES.zh.rootNotAuthorized, /本 daemon 观测到的会话工作目录/u);
+    assert.doesNotMatch(MESSAGES.zh.rootNotAuthorized, /本会话已登记/u);
+    assert.match(MESSAGES.en.rootNotAuthorized, /this daemon has observed/iu);
+    assert.doesNotMatch(MESSAGES.en.rootNotAuthorized, /registered by\s+this session/iu);
   });
 });
 
@@ -167,6 +192,53 @@ describe("0.3.1 关系查询与图索引文案", () => {
         dict.relationshipLimitDescription,
         /20/u,
         `${label}.relationshipLimitDescription`,
+      );
+    }
+  });
+});
+
+describe("检索 limit 文案", () => {
+  it("普通检索与关系查询都声明 1–50 及各自默认值", () => {
+    for (const [lang, dict] of Object.entries(MESSAGES)) {
+      assert.match(dict.limitDescription, /1-50|1–50/u, `${lang} 缺少普通检索上限`);
+      assert.match(dict.limitDescription, /默认 10|default 10/u, `${lang} 缺少普通检索默认值`);
+      assert.match(dict.relationshipLimitDescription, /1-50|1–50/u, `${lang} 缺少关系查询上限`);
+      assert.match(
+        dict.relationshipLimitDescription,
+        /默认 20|default 20/u,
+        `${lang} 缺少关系查询默认值`,
+      );
+    }
+  });
+});
+
+describe("zg 0.3.1 旧索引不兼容文案", () => {
+  it("中英文都引用 zg 的实际状态、错误原文和重建命令", () => {
+    for (const [lang, dict] of Object.entries(MESSAGES)) {
+      assert.match(
+        dict.statusIndexRebuildRequired,
+        /Coverage Unavailable \(rebuild required\)/u,
+        `${lang} 缺少普通状态原文`,
+      );
+      assert.match(
+        dict.statusIndexRebuildRequired,
+        /This index is incompatible with the current version of zg\./u,
+        `${lang} 缺少检索错误原文`,
+      );
+      assert.match(
+        dict.statusIndexRebuildRequired,
+        /zg --index --rebuild <root>/u,
+        `${lang} 缺少上游重建命令`,
+      );
+      assert.match(
+        dict.statusIndexRebuildRequired,
+        /zg_index\(root="…", confirm=true, rebuild=true\)/u,
+        `${lang} 缺少工具重建入口`,
+      );
+      assert.doesNotMatch(
+        dict.statusIndexRebuildRequired,
+        /索引数据不完整|incomplete index data/u,
+        `${lang} 把重建原因泛化为索引数据损坏`,
       );
     }
   });

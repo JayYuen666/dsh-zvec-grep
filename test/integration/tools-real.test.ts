@@ -74,7 +74,14 @@ describe("真实宿主：工具执行面", () => {
         const searchTool = host.ctx.tools.get("zg_search");
         assert.ok(searchTool !== undefined, "zg_search 没经官方注册面登记");
         const search = searchTool.parameters as {
-          properties: Record<string, { enum?: string[]; items?: { enum?: string[] } }>;
+          properties: Record<
+            string,
+            {
+              description?: string;
+              enum?: string[];
+              items?: { enum?: string[] };
+            }
+          >;
         };
 
         expect(search.properties["preview"]?.enum).toStrictEqual([
@@ -93,12 +100,19 @@ describe("真实宿主：工具执行面", () => {
           "module",
           "value",
         ]);
+        expect(search.properties["limit"]?.description).toContain("1-50");
 
-        const callersTool = host.ctx.tools.get("zg_callers");
+        for (const relationshipName of ["zg_callers", "zg_callees"] as const) {
+          const relationshipTool = host.ctx.tools.get(relationshipName);
+          assert.ok(relationshipTool !== undefined, `${relationshipName} 没经官方注册面登记`);
 
-        assert.ok(callersTool !== undefined, "zg_callers 没经官方注册面登记");
+          const relationship = relationshipTool.parameters as {
+            properties: { limit?: { description?: string } };
+          };
 
-        expect(callersTool.parameters).toMatchObject({ required: ["symbol"] });
+          expect(relationshipTool.parameters).toMatchObject({ required: ["symbol"] });
+          expect(relationship.properties.limit?.description).toContain("1-50");
+        }
       } finally {
         await host.dispose();
       }

@@ -57,7 +57,7 @@
     <text x="18" y="28" font-size="16" font-weight="700" fill="#f2f5fb">外部前提</text><g aria-hidden="true" fill="#2dd4bf"><circle cx="21" cy="56" r="3"/><circle cx="382" cy="56" r="3"/><circle cx="743" cy="56" r="3"/></g>
     <text x="33" y="61"><tspan font-family="Consolas,Menlo,monospace">zg</tspan> ≥ 0.3.1；低于地板在构造命令前拒绝</text><text x="33" y="79" fill="#94a0b6">装法：<tspan font-family="Consolas,Menlo,monospace">npm i -g @zvec/zvec-grep</tspan></text>
     <text x="394" y="61">后台刷新 / 常驻模型池要 daemon 在跑</text><g fill="#94a0b6"><text x="394" y="79">用户自己起的 daemon 只探测，</text><text x="394" y="97">插件不会停掉它。</text></g>
-    <text x="755" y="61">自启 daemon 随机 token，0600 存</text><text x="755" y="79" font-family="Consolas,Menlo,monospace" fill="#94a0b6">dsh-zvec-grep.token</text>
+    <text x="755" y="61">自启默认 token（0600）；</text><text x="755" y="79" font-family="Consolas,Menlo,monospace" fill="#94a0b6">外部 TOKEN_FILE 只读不重建</text>
   </g>
   <rect x="48" y="712" width="1084" height="36" rx="8" fill="#fff" fill-opacity="0.05" stroke="#fff" stroke-opacity="0.10" aria-hidden="true"/><text x="66" y="735">优先级：卡片运行时值 &gt; 行 config: &gt; schema 默认；仅部署值没有卡片层，行 config: &gt; schema 默认。</text>
   <text x="590" y="775" text-anchor="middle" fill="#94a0b6">十二项都不上卡；改完重启，远程 embedding 默认关，root 审批只加一道确认，experimentalHeadCli 默认关。</text>

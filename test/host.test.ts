@@ -12,7 +12,7 @@
 // Promise.withResolvers（运行时 Node≥22 可用；lib=ES2024 无该静态成员故类型借道 cast）。
 import { describe, it, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { LocalJobRegistry } from "@deepseek-ai/dsh-jobs-local";
@@ -35,6 +35,7 @@ import {
   clearPersistedToken,
   persistToken,
   readPersistedToken,
+  SERVER_TOKEN_FILE_ENV,
   tokenFilePath,
 } from "../lib/daemon-token.ts";
 import { LOCK_BUSY_CODE } from "../lib/zg-errors.ts";
@@ -121,10 +122,28 @@ import type {
 
 const RELATION_SYMBOL = "Class::method";
 const GREP_FOO_SRC = "grep -rn foo src";
+const RG_COMMAND_PREFIX = "zg --rg";
+const STATUS_COMMAND_PREFIX = "zg --status";
+const CALLERS_COMMAND_PREFIX = "zg --callers";
+const CALLEES_COMMAND_PREFIX = "zg --callees";
+const SERVER_TOKEN_ENV = "ZVEC_GREP_SERVER_TOKEN";
+const MALFORMED_TOKEN = "short-token";
 
 // 回统一处理那两条用例之间传话用的容器。用 const 数组而不是 let：require-hook 不允许测试文件里
 // 出现顶层可变声明，而这里要证的正是「上一条用例结束时被删掉」这条时序，与钩子无关。
 const recycleProbe: string[] = [];
+
+// token 加载会读 ZVEC_GREP_HOME；整个 host 集成测试都不能碰开发者真实的
+// ~/.zvec-grep/dsh-zvec-grep.token。传输套件还会在每条用例前清空共享 token。
+const previousZgHome = process.env["ZVEC_GREP_HOME"];
+const isolatedZgHome =
+  previousZgHome === undefined ? mkdtempSync(path.join(tmpdir(), "zg-host-home-")) : undefined;
+if (isolatedZgHome !== undefined) {
+  process.env["ZVEC_GREP_HOME"] = isolatedZgHome;
+  process.once("exit", () => {
+    rmSync(isolatedZgHome, { recursive: true, force: true });
+  });
+}
 
 describe("临时目录回统一处理", () => {
   it("mkdtempSync 只出现在 tempDir 与 wsForSuite 这两个创建口", () => {
@@ -706,7 +725,7 @@ describe("官方用户确认（tools/pre-execute → ctx.approval）", () => {
     );
   });
 
-  it("会话工作区本身、以及已登记的 root：不问（最不该被打扰的两类）", async () => {
+  it("会话工作区本身、以及 daemon 已观测的会话目录：不问（最不该被打扰的两类）", async () => {
     const ctx = makeCtx();
     applyTo(ctx, { requireApprovalForExplicitRoot: true });
     const { child } = askTree();
@@ -719,14 +738,63 @@ describe("官方用户确认（tools/pre-execute → ctx.approval）", () => {
     for (const [index, allow] of sameVerdicts.entries()) {
       assert.equal(allow, true, `会话工作区不该被问（root=${sameRoots[index]}）`);
     }
-    // 先跑一次工具把 root 登记进 ledger，再问同一个 root。
+    // 先跑一次工具：执行前的 trackObservedRoot 把该会话 cwd 登记进 ledger。
+    // rootOf 不再登记显式传入的 root，这里 root 与 cwd 相同，登记来源是会话目录观测。
     const registered = ws("registered");
     const registeredChild = path.join(registered, "pkg");
     mkdirSync(registeredChild, { recursive: true });
     ctx.shell.runResults.push(okRun("OK"));
     await toolOf(ctx, "zg_status").execute({ root: registeredChild }, execOf(registeredChild));
-    const after = await preExecuteOf(ctx, askExec("zg_status", registeredChild, "/somewhere-else"));
-    assert.equal(after.allow, true, "本会话已登记过的 root 不该再问");
+    const after = await preExecuteOf(
+      ctx,
+      askExec("zg_status", registeredChild, "/somewhere-else", undefined, "sess-other"),
+    );
+    assert.equal(after.allow, true, "daemon 已观测的会话目录不该再问");
+  });
+
+  it("批准只放行当次调用：成功执行祖先 root 后，同会话下一次仍要问", async () => {
+    const ctx = makeCtx();
+    applyTo(ctx, { requireApprovalForExplicitRoot: true });
+    const { parent, child } = askTree("once");
+    ctx.shell.runResults.push(okRun("OK"));
+
+    // 宿主把当次 ask 裁决为允许后执行：会话 cwd 被观测，显式祖先 root 不写 ledger。
+    await toolOf(ctx, "zg_status").execute({ root: parent }, execOf(child, "sess-a"));
+
+    const again = await preExecuteOf(ctx, askExec("zg_status", parent, child));
+    assert.equal(again.allow, false, "同一 root 的下一次调用仍该询问");
+  });
+
+  it("一个会话对祖先 root 的批准不惠及另一会话：别的会话仍按判据询问", async () => {
+    const ctx = makeCtx();
+    applyTo(ctx, { requireApprovalForExplicitRoot: true });
+    const { parent, child } = askTree("cross-session");
+    const sibling = path.join(parent, "other-pkg");
+    mkdirSync(sibling, { recursive: true });
+    ctx.shell.runResults.push(okRun("OK"));
+
+    await toolOf(ctx, "zg_status").execute({ root: parent }, execOf(child, "sess-a"));
+
+    // 另一会话的 cwd 是同一棵树的另一个子目录；它的目录未被观测，parent 也没有批准记录。
+    const other = await preExecuteOf(
+      ctx,
+      askExec("zg_status", parent, sibling, undefined, "sess-b"),
+    );
+    assert.equal(other.allow, false, "另一会话不会因上一个会话的批准而免问");
+  });
+
+  it("别的会话观测过的 cwd 仍在 ledger 命中时免问（trackObservedRoot 行为不变）", async () => {
+    const ctx = makeCtx();
+    applyTo(ctx, { requireApprovalForExplicitRoot: true });
+    const observed = ws("observed-cwd");
+    const unrelated = bareWs("unrelated-cwd");
+    trackRoot(ctx, observed, "sess-a");
+
+    const verdict = await preExecuteOf(
+      ctx,
+      askExec("zg_status", observed, unrelated, undefined, "sess-b"),
+    );
+    assert.equal(verdict.allow, true, "daemon 观测到的会话目录跨会话仍免问");
   });
 
   it("五个 zg 工具都问；别家工具一个字都不拦", async () => {
@@ -1036,7 +1104,7 @@ describe("host.apply 注册面", () => {
       firstCatalog.local.map((entry) => entry.reference),
       ["local/qwen3-embedding-0.6b"],
     );
-    assert.equal(ctx.shell.versionProbeCalls[0]?.env?.["ZVEC_GREP_SERVER_TOKEN"], token);
+    assert.equal(ctx.shell.versionProbeCalls[0]?.env?.[SERVER_TOKEN_ENV], token);
     assert.equal(ctx.shell.modelsHelpCalls.length, 1);
 
     await gate.modelCatalog();
@@ -1046,7 +1114,7 @@ describe("host.apply 注册面", () => {
     noTokenCtx.shell.zgVersionResult = oldVersionRun("0.3.2");
     noTokenCtx.shell.zgModelsHelpResult = okRun(helpText);
     await createGate(noTokenCtx.shell, null, "").modelCatalog();
-    assert.equal(noTokenCtx.shell.modelsHelpCalls[0]?.env?.["ZVEC_GREP_SERVER_TOKEN"], undefined);
+    assert.equal(noTokenCtx.shell.modelsHelpCalls[0]?.env?.[SERVER_TOKEN_ENV], undefined);
 
     await Promise.all(
       (["nonzero", "throw"] as const).map(async (failure) => {
@@ -1217,7 +1285,7 @@ describe("host.apply 注册面", () => {
   });
 
   it("五个工具的并发分类器：检索/关系/状态并行，建索引串行", () => {
-    // 期望表独立写死（不从实现派生）。rc.2 起宿主按 `isConcurrencySafe` 决定同批工具串行
+    // 期望表独立写死（不从实现派生）。宿主按 `isConcurrencySafe` 决定同批工具串行
     // 还是并行，**只认恰好 true**，未声明一律 exclusive，所以「声明了没有」与「声明成什么」
     // 是两件都要钉的事。
     // 判据是「并行会不会改变可观察结果」：zg_search / zg_status / zg_callers / zg_callees
@@ -2356,12 +2424,16 @@ describe("zg_index / zg_status 执行", () => {
     assert.equal(ctx.shell.resolveCalls[1]?.workdir, root);
   });
 
-  it("zg_status 把实际重建信号和 indexVersion 注记追加到原始报告", async () => {
+  it("zg_status 把 0.3.1 旧索引重建信号、版本和上游命令追加到原始报告", async () => {
     const ctx = makeCtx();
     applyTo(ctx);
-    const rebuildReport = ["Workspace: /ws", "Coverage Unavailable (rebuild required)"].join("\n");
+    const rebuildReport = [
+      "Workspace: /ws",
+      "Coverage    Unavailable (rebuild required)",
+      "Storage     .zvec-grep/index",
+    ].join("\n");
     const mismatchReport =
-      "Error[ZG.ENGINE.INDEX_INCOMPATIBLE]: unsupported index version 2; expected 3";
+      "Error[ZG.ENGINE.INDEX_INCOMPATIBLE]: unsupported index version 1; expected 2";
     const jsonRebuildReport = JSON.stringify({
       indexVersion: 3,
       indexStatus: "rebuild_required",
@@ -2377,14 +2449,20 @@ describe("zg_index / zg_status 执行", () => {
     };
     assert.ok(first.text.includes(rebuildReport), first.text);
     assert.ok(first.text.includes("索引需要重建"), first.text);
+    assert.ok(first.text.includes("Coverage Unavailable (rebuild required)"), first.text);
+    assert.ok(
+      first.text.includes("This index is incompatible with the current version of zg."),
+      first.text,
+    );
+    assert.ok(first.text.includes("zg --index --rebuild <root>"), first.text);
     assert.ok(first.text.includes("rebuild=true"), first.text);
 
     const second = (await toolOf(ctx, "zg_status").execute({ root }, execOf(root))) as {
       text: string;
     };
     assert.ok(second.text.includes(mismatchReport), second.text);
-    assert.ok(second.text.includes("实际 indexVersion=2"), second.text);
-    assert.ok(second.text.includes("当前 zg 期望 3"), second.text);
+    assert.ok(second.text.includes("实际 indexVersion=1"), second.text);
+    assert.ok(second.text.includes("当前 zg 期望 2"), second.text);
 
     const third = (await toolOf(ctx, "zg_status").execute({ root }, execOf(root))) as {
       text: string;
@@ -2606,7 +2684,8 @@ describe("沙箱策略随会话下发", () => {
       },
     };
     ctx.shell.runResults.push(okRun("STATUS"), okRun("STATUS"));
-    // 第一次带会话：root 过授权并登记进白名单（无会话时授权只剩这条白名单可用）。
+    // 第一次带会话：执行前的 trackObservedRoot 把会话 cwd 登记进观测白名单；
+    // 第二次没有会话 cwd 可比对，仍可凭这条观测记录放行。
     await toolOf(ctx, "zg_status").execute({ root }, execOf(root));
     const before = calls;
     const out = (await toolOf(ctx, "zg_status").execute({ root }, execOf())) as { text: string };
@@ -3473,7 +3552,7 @@ describe("rebuild-status 读取接口", () => {
     applyTo(ctx);
     const root = ws("starterthrows");
     trackRoot(ctx, root);
-    ctx.timer.timeout = () => {
+    ctx.std.timer.timeout = () => {
       throw new Error("timer service is gone");
     };
     const res = await postRebuild(ctx, root);
@@ -4590,23 +4669,16 @@ describe("0.1.7 隐式注册验收", () => {
   });
 });
 
-/**
- * 让出若干轮微任务（递归链，不在循环里 await）。
- * @param remaining 还剩几轮
- * @returns 全部让出后的兑现
- */
-async function drainMicrotasks(remaining: number): Promise<void> {
-  if (remaining <= 0) {
+/** 等待会跨越文件 I/O 或 fetch 宏任务的测试条件；条件未满足时最多让出 100 个事件循环节拍。 */
+async function waitForTestCondition(predicate: () => boolean, attempt = 0): Promise<void> {
+  if (predicate()) {
     return;
   }
-  await Promise.resolve();
-  return drainMicrotasks(remaining - 1);
-}
-
-/** 让出若干轮微任务：把调用方推进到「下一次 await」之后的那个位置。 */
-async function microTicks(count: number): Promise<undefined> {
-  await drainMicrotasks(count);
-  return undefined;
+  if (attempt >= 100) {
+    throw new Error("timed out waiting for the test condition");
+  }
+  await settledTick();
+  return waitForTestCondition(predicate, attempt + 1);
 }
 
 /** 造一个带索引库的临时工作区（供重建期门禁用例）。 */
@@ -5484,24 +5556,31 @@ describe("root 授权", () => {
     await assert.rejects(() => searchIn(ctx, elsewhere, here), /未获授权/u);
   });
 
-  it("授权通过后即入白名单：另一个会话可用同一根", async () => {
+  it("另一个会话的工作目录曾被观测：该根在后续调用中仍免问", async () => {
     const ctx = makeCtx();
     applyTo(ctx);
     const first = ws("first");
     const second = ws("second");
     await searchIn(ctx, first, first);
-    // 第二个会话并没有把 second 当工作区，但 first 已进白名单 ⇒ 放行。
+    // first 第一次作为会话 cwd 被 trackObservedRoot 记入观测 ledger；
+    // 跨会话复用的是观测到的会话工作目录，不是显式 root 的单次批准。
     const out = await searchIn(ctx, first, second);
     assert.deepEqual(out, { text: "OK" });
   });
 
-  it("工具实际用过的 root 进入重建候选列表", async () => {
+  it("重建候选只收观测到的会话工作目录，同棵树的显式子目录调用不新增候选", async () => {
     const ctx = makeCtx();
     applyTo(ctx);
     const root = ws();
-    await searchIn(ctx, root, root);
+    const child = path.join(root, "packages");
+    mkdirSync(child, { recursive: true });
+    await searchIn(ctx, child, root);
     const access = await fetchAccess(ctx);
-    assert.ok(access.roots.includes(root), "显式用过的根应出现在重建候选里");
+    assert.ok(access.roots.includes(root), "会话工作目录应出现在重建候选里");
+    assert.ok(
+      !access.roots.includes(child),
+      "仅作为显式参数出现、且不是会话 cwd 的子目录不应登记为重建候选",
+    );
   });
 
   it("等价的路径写法归到同一个白名单键", async () => {
@@ -5644,7 +5723,8 @@ describe("重建期检索通道", () => {
     const pending = toolOf(ctx, "zg_search").execute({ root, query: "hi" }, execOf(root));
     // 先让检索跑到「等重建落定」那一步，再落定：顺序反了它根本不会走等待分支
     // （占位一交还，重建就不再「活跃」，检索会直接原样失败）。
-    await microTicks(8);
+    await waitForTestCondition(() => ctx.shell.runResults.length === 1);
+    await settledTick();
     await started.release();
     const out = await pending;
     assert.match((out as { text: string }).text, /^AFTER/u);
@@ -5659,7 +5739,8 @@ describe("重建期检索通道", () => {
     const started = await rebuildInFlight(ctx, root);
     ctx.shell.runResults.push(lockBusyRun(), okRun("AFTER-REL"));
     const pending = toolOf(ctx, "zg_callers").execute({ root, symbol: "foo" }, execOf(root));
-    await microTicks(8);
+    await waitForTestCondition(() => ctx.shell.runResults.length === 1);
+    await settledTick();
     await started.release();
     const out = await pending;
     assert.match((out as { text: string }).text, /^AFTER-REL/u);
@@ -5675,7 +5756,8 @@ describe("重建期检索通道", () => {
     const started = await rebuildInFlight(ctx, root);
     ctx.shell.runResults.push(lockBusyRun(), okRun("AFTER"));
     const pending = toolOf(ctx, "zg_search").execute({ root: child, query: "hi" }, execOf(root));
-    await microTicks(8);
+    await waitForTestCondition(() => ctx.shell.runResults.length === 1);
+    await settledTick();
     await started.release();
     const out = await pending;
     assert.match((out as { text: string }).text, /^AFTER/u);
@@ -5898,7 +5980,7 @@ describe("守护进程（zg server）就绪门槛", () => {
     const bearer = ctx.shell.serverProbeCalls[1]?.authorization;
     assert.match(bearer ?? "", /^Bearer /u);
     const startCall = ctx.shell.resolveCalls.find((row) => row.command === SERVER_START_COMMAND);
-    const issued = startCall?.env?.["ZVEC_GREP_SERVER_TOKEN"];
+    const issued = startCall?.env?.[SERVER_TOKEN_ENV];
     assert.ok(issued !== undefined, "拉起命令的 env 里应带着认领出的 token");
     assert.equal(bearer, `Bearer ${issued}`);
   });
@@ -6117,6 +6199,8 @@ describe("传输判定与 MCP lane", () => {
   // ~/.zvec-grep。套件级目录必须就地配 afterAll 回收（wsForSuite 的文档约束）。
   const suiteHome = wsForSuite("zg-host-home-");
   const previousHome = process.env["ZVEC_GREP_HOME"];
+  const previousServerToken = process.env[SERVER_TOKEN_ENV];
+  const previousTokenFile = process.env[SERVER_TOKEN_FILE_ENV];
 
   beforeAll(() => {
     process.env["ZVEC_GREP_HOME"] = suiteHome;
@@ -6127,13 +6211,27 @@ describe("传输判定与 MCP lane", () => {
   // 让每条用例都从「本进程第一个认领者」开始；要预置文件的用例自己在用例内写。
   beforeEach(async () => {
     await clearPersistedToken(tokenFilePath());
+    Reflect.deleteProperty(process.env, SERVER_TOKEN_ENV);
+    Reflect.deleteProperty(process.env, SERVER_TOKEN_FILE_ENV);
   });
 
   afterAll(() => {
-    if (previousHome === undefined) {
+    if (previousHome === undefined && isolatedZgHome !== undefined) {
+      process.env["ZVEC_GREP_HOME"] = isolatedZgHome;
+    } else if (previousHome === undefined) {
       delete process.env["ZVEC_GREP_HOME"];
     } else {
       process.env["ZVEC_GREP_HOME"] = previousHome;
+    }
+    if (previousServerToken === undefined) {
+      Reflect.deleteProperty(process.env, SERVER_TOKEN_ENV);
+    } else {
+      process.env[SERVER_TOKEN_ENV] = previousServerToken;
+    }
+    if (previousTokenFile === undefined) {
+      Reflect.deleteProperty(process.env, SERVER_TOKEN_FILE_ENV);
+    } else {
+      process.env[SERVER_TOKEN_FILE_ENV] = previousTokenFile;
     }
     rmSync(suiteHome, { recursive: true, force: true });
   });
@@ -6187,7 +6285,7 @@ describe("传输判定与 MCP lane", () => {
     );
     const startCall = ctx.shell.resolveCalls.find((row) => row.command === SERVER_START_COMMAND);
     assert.ok(startCall !== undefined, "拉起命令是 zg --server on");
-    const issued = startCall.env?.["ZVEC_GREP_SERVER_TOKEN"] ?? "";
+    const issued = startCall.env?.[SERVER_TOKEN_ENV] ?? "";
     assert.match(
       issued,
       /^[0-9a-f]{48}$/u,
@@ -6210,20 +6308,11 @@ describe("传输判定与 MCP lane", () => {
     const root = ws("mcp-lock");
     const inflight = await rebuildInFlight(ctx, root);
     // 先让检索跑到「等重建落定」那一步，再落定：顺序反了它根本不会走等待分支。
-    // MCP lane 比 CLI 多一道 serverGate 探测（async），固定 tick 数不可靠——轮询到
-    // fetch 桩被消费（第一发锁忙应答已交出）再多让几轮微任务（catch + wait 注册），
-    // 然后才落定重建。
+    // 首次 token 读取和 fetch 应答都可能跨宏任务，因此等到第一发 MCP 锁忙请求已发出，
+    // 再让 catch 与等待注册的微任务链落完。
     const pending = toolOf(ctx, "zg_search").execute({ root, query: "hi" }, execOf(root));
-    // 递归让出微任务直到 fetch 桩被消费（no-await-in-loop 不许循环里 await）。
-    const waitUntilCalled = async (left: number): Promise<void> => {
-      if (left <= 0 || calls.length > 0) {
-        return;
-      }
-      await microTicks(4);
-      return waitUntilCalled(left - 1);
-    };
-    await waitUntilCalled(200);
-    await microTicks(20);
+    await waitForTestCondition(() => calls.length > 0);
+    await settledTick();
     await inflight.release();
     const out = (await pending) as { text: string };
     assert.match(out.text, /命中摘要/u, "重试成功");
@@ -6384,7 +6473,7 @@ describe("传输判定与 MCP lane", () => {
     // startBackgroundIndex 的 routes.daemonEnv 被调用（undefined 臂——cli 档无自启 token）
     assert.equal(
       ctx.shell.resolveCalls.find((row) => row.command.startsWith(INDEX_COMMAND_PREFIX))?.env?.[
-        "ZVEC_GREP_SERVER_TOKEN"
+        SERVER_TOKEN_ENV
       ],
       undefined,
       "cli 档无 token，spawn env 不带它",
@@ -6419,7 +6508,7 @@ describe("传输判定与 MCP lane", () => {
     assert.match(out.text, /已在后台为/u);
     const issued = ctx.shell.resolveCalls.find((row) =>
       row.command.startsWith(INDEX_COMMAND_PREFIX),
-    )?.env?.["ZVEC_GREP_SERVER_TOKEN"];
+    )?.env?.[SERVER_TOKEN_ENV];
     assert.match(
       issued ?? "",
       /^[0-9a-f]{48}$/u,
@@ -6461,7 +6550,7 @@ describe("传输判定与 MCP lane", () => {
       row.command.startsWith(INDEX_COMMAND_PREFIX),
     );
     assert.ok(spawnCall !== undefined, "后台重建起了 CLI 命令");
-    const issued = spawnCall.env?.["ZVEC_GREP_SERVER_TOKEN"] ?? "";
+    const issued = spawnCall.env?.[SERVER_TOKEN_ENV] ?? "";
     assert.match(issued, /^[0-9a-f]{48}$/u, "自启后的后台写必须带同一枚 token");
     // token 只许走 env：官方作业的 label 是命令本身，回显在 job_list / 卡片里。
     const jobId = ctx.jobIds.at(-1);
@@ -6495,12 +6584,8 @@ describe("传输判定与 MCP lane", () => {
     );
     const startCalls = ctx.shell.resolveCalls.filter((row) => row.command === SERVER_START_COMMAND);
     const retryCall = startCalls.at(-1);
-    const firstToken = startCalls[0]?.env?.["ZVEC_GREP_SERVER_TOKEN"];
-    assert.equal(
-      retryCall?.env?.["ZVEC_GREP_SERVER_TOKEN"],
-      firstToken,
-      "持久化 token 让重试沿用同一枚",
-    );
+    const firstToken = startCalls[0]?.env?.[SERVER_TOKEN_ENV];
+    assert.equal(retryCall?.env?.[SERVER_TOKEN_ENV], firstToken, "持久化 token 让重试沿用同一枚");
     rmSync(tokenFilePath(), { force: true });
     vi.unstubAllGlobals();
   });
@@ -6552,7 +6637,7 @@ describe("传输判定与 MCP lane", () => {
     const startCalls = ctx.shell.resolveCalls.filter((row) => row.command === SERVER_START_COMMAND);
     assert.equal(startCalls.length, 1, "并发冷启动只能拉起一次 daemon");
     assert.match(
-      startCalls[0]?.env?.["ZVEC_GREP_SERVER_TOKEN"] ?? "",
+      startCalls[0]?.env?.[SERVER_TOKEN_ENV] ?? "",
       /^[0-9a-f]{48}$/u,
       "两个调用共用同一枚 token",
     );
@@ -6621,7 +6706,7 @@ describe("传输判定与 MCP lane", () => {
     ctx.shell.execute = async (rawSpec: unknown) => {
       const spec = rawSpec as ResolveRequest;
       if (spec.command === SERVER_START_COMMAND) {
-        throw new Error(`spawn failed for ${spec.env?.["ZVEC_GREP_SERVER_TOKEN"] ?? ""}`);
+        throw new Error(`spawn failed for ${spec.env?.[SERVER_TOKEN_ENV] ?? ""}`);
       }
       return originalExecute(rawSpec);
     };
@@ -6661,7 +6746,7 @@ describe("传输判定与 MCP lane", () => {
     assert.match(out.text, /命中摘要/u);
     assert.equal(await readPersistedToken(tokenFilePath()), shared, "文件里的生效 token");
     const startToken = ctx.shell.resolveCalls.find((row) => row.command === SERVER_START_COMMAND)
-      ?.env?.["ZVEC_GREP_SERVER_TOKEN"];
+      ?.env?.[SERVER_TOKEN_ENV];
     assert.notEqual(startToken, shared, "本次拉起用的是先认领的 token");
     await Promise.all(ctx.effectDisposers.map((dispose) => dispose()));
     assert.equal(
@@ -6774,7 +6859,7 @@ describe("传输判定与 MCP lane", () => {
     // 先跑一次索引通道检索触发自启并留存 token（该次走 MCP，不消耗 runResults 队列）。
     await toolOf(ctx, "zg_search").execute({ root, query: "hi", rg: false }, execOf(root));
     const startToken = ctx.shell.resolveCalls.find((row) => row.command === SERVER_START_COMMAND)
-      ?.env?.["ZVEC_GREP_SERVER_TOKEN"];
+      ?.env?.[SERVER_TOKEN_ENV];
     assert.match(startToken ?? "", /^[0-9a-f]{48}$/u, "自启 token 是 48 位 hex");
 
     ctx.shell.runResults.push(okRun("STATUS"), okRun("INDEX"), okRun("RG"));
@@ -6782,16 +6867,20 @@ describe("传输判定与 MCP lane", () => {
     await toolOf(ctx, "zg_index").execute({ root, confirm: true }, execOf(root));
     await toolOf(ctx, "zg_search").execute({ root, query: "hi", rg: true }, execOf(root));
 
-    const statusCall = ctx.shell.resolveCalls.find((row) => row.command.startsWith("zg --status"));
-    const indexCall = ctx.shell.resolveCalls.find((row) => row.command.startsWith("zg --index"));
-    const rgCall = ctx.shell.resolveCalls.find((row) => row.command.startsWith("zg --rg"));
+    const statusCall = ctx.shell.resolveCalls.find((row) =>
+      row.command.startsWith(STATUS_COMMAND_PREFIX),
+    );
+    const indexCall = ctx.shell.resolveCalls.find((row) =>
+      row.command.startsWith(INDEX_COMMAND_PREFIX),
+    );
+    const rgCall = ctx.shell.resolveCalls.find((row) => row.command.startsWith(RG_COMMAND_PREFIX));
     for (const [name, call] of [
       ["zg_status", statusCall],
       ["zg_index", indexCall],
-      ["zg --rg", rgCall],
+      [RG_COMMAND_PREFIX, rgCall],
     ] as const) {
       assert.equal(
-        call?.env?.["ZVEC_GREP_SERVER_TOKEN"],
+        call?.env?.[SERVER_TOKEN_ENV],
         startToken,
         `${name} 必须与自启 daemon 的 token 同源`,
       );
@@ -6808,12 +6897,367 @@ describe("传输判定与 MCP lane", () => {
     await toolOf(ctx, "zg_index").execute({ root, confirm: true }, execOf(root));
     await toolOf(ctx, "zg_search").execute({ root, query: "hi", rg: true }, execOf(root));
     for (const call of ctx.shell.resolveCalls) {
+      assert.equal(call.env?.[SERVER_TOKEN_ENV], undefined, `${call.command} 不该带自启 token`);
+    }
+  });
+
+  it("外部 token 先于插件加载：卡片探活、五条前台命令和后台索引共用同一枚只读 token", async () => {
+    const token = "e".repeat(48);
+    const tokenFile = tokenFilePath();
+    await persistToken(tokenFile, token);
+
+    const ctx = makeCtx();
+    applyTo(ctx, { transport: "cli" });
+    ctx.shell.serverReady = true;
+    const root = ws("external-token-cli");
+    ctx.shell.runResults.push(
+      okRun("STATUS"),
+      okRun("INDEX"),
+      okRun("RG"),
+      okRun("CALLERS"),
+      okRun("CALLEES"),
+      okRun("BACKGROUND"),
+    );
+
+    const access = await fetchAccess(ctx);
+    assert.equal(access.serverReady, true, "已有合法 token 时卡片状态应为就绪");
+    assert.equal(
+      ctx.shell.serverProbeCalls[0]?.authorization,
+      `Bearer ${token}`,
+      "首次 HTTP 探活必须带上持久化 token",
+    );
+    assert.ok(!JSON.stringify(access).includes(token), "设置卡远程响应不能回传 token");
+
+    await toolOf(ctx, "zg_status").execute({ root }, execOf(root));
+    await toolOf(ctx, "zg_index").execute({ root, confirm: true }, execOf(root));
+    await toolOf(ctx, "zg_search").execute({ root, query: "hi", rg: true }, execOf(root));
+    await toolOf(ctx, "zg_callers").execute({ root, symbol: RELATION_SYMBOL }, execOf(root));
+    await toolOf(ctx, "zg_callees").execute({ root, symbol: RELATION_SYMBOL }, execOf(root));
+    await toolOf(ctx, "zg_index").execute({ root, confirm: true, background: true }, execOf(root));
+
+    const foregroundCommands: [string, string][] = [
+      [STATUS_COMMAND_PREFIX, "zg_status"],
+      [INDEX_COMMAND_PREFIX, "zg_index"],
+      [RG_COMMAND_PREFIX, "zg_search"],
+      [CALLERS_COMMAND_PREFIX, "zg_callers"],
+      [CALLEES_COMMAND_PREFIX, "zg_callees"],
+    ];
+    for (const [prefix, toolName] of foregroundCommands) {
+      const call = ctx.shell.resolveCalls.find((row) => row.command.startsWith(prefix));
       assert.equal(
-        call.env?.["ZVEC_GREP_SERVER_TOKEN"],
-        undefined,
-        `${call.command} 不该带自启 token`,
+        call?.env?.[SERVER_TOKEN_ENV],
+        token,
+        `${toolName} 的 CLI 子进程必须使用外部 daemon 的 token`,
       );
     }
+    const backgroundCall = ctx.shell.startCalls.find((row) =>
+      row.command.startsWith(INDEX_COMMAND_PREFIX),
+    );
+    assert.equal(
+      backgroundCall?.env?.[SERVER_TOKEN_ENV],
+      token,
+      "后台索引 spawn 也必须在构造 env 前加载 token",
+    );
+    assert.equal(
+      ctx.shell.resolveCalls.some((row) => row.command === SERVER_START_COMMAND),
+      false,
+      "外部 daemon 已就绪时不应执行 zg --server on",
+    );
+    assert.equal(await readPersistedToken(tokenFile), token, "只读加载不能覆盖既有 token");
+  });
+
+  it("外部 token 已就绪：MCP 首次索引检索的握手和工具调用均带 Bearer", async () => {
+    const { calls } = stubDaemonFetch([{ text: HIT_A, isError: false }]);
+    const token = "f".repeat(48);
+    await persistToken(tokenFilePath(), token);
+
+    const ctx = makeCtx();
+    applyTo(ctx, { transport: "mcp" });
+    ctx.shell.serverReady = true;
+    const root = ws("external-token-mcp");
+    await toolOf(ctx, "zg_search").execute({ root, query: "hi", rg: false }, execOf(root));
+
+    assert.ok(calls.length >= 3, "initialize、initialized 通知和 tools/call 都应发出");
+    for (const call of calls) {
+      assert.equal(call.authorization, `Bearer ${token}`);
+    }
+    assert.equal(
+      ctx.shell.resolveCalls.some((row) => row.command === SERVER_START_COMMAND),
+      false,
+      "已有匹配 token 的外部 daemon 不应触发自启",
+    );
+    vi.unstubAllGlobals();
+  });
+
+  it("并发首次 CLI 调用共享 token 读取，不重复认领或拉起 daemon", async () => {
+    const token = "9".repeat(48);
+    await persistToken(tokenFilePath(), token);
+    const ctx = makeCtx();
+    applyTo(ctx, { transport: "cli" });
+    const root = ws("external-token-concurrent");
+    ctx.shell.runResults.push(okRun(HIT_A), okRun(HIT_A));
+
+    const [first, second] = await Promise.all([
+      toolOf(ctx, "zg_search").execute({ root, query: "hi", rg: true }, execOf(root)) as Promise<{
+        text: string;
+      }>,
+      toolOf(ctx, "zg_search").execute(
+        { root, query: "there", rg: true },
+        execOf(root),
+      ) as Promise<{ text: string }>,
+    ]);
+    assert.match(first.text, /命中/u);
+    assert.match(second.text, /命中/u);
+
+    const rgCalls = ctx.shell.resolveCalls.filter((row) =>
+      row.command.startsWith(RG_COMMAND_PREFIX),
+    );
+    assert.equal(rgCalls.length, 2);
+    for (const call of rgCalls) {
+      assert.equal(call.env?.[SERVER_TOKEN_ENV], token);
+    }
+    assert.equal(
+      ctx.shell.resolveCalls.some((row) => row.command === SERVER_START_COMMAND),
+      false,
+    );
+  });
+
+  it("持久化 token 形状非法时只读加载不删除文件，CLI 按无 token 路径继续", async () => {
+    const tokenFile = tokenFilePath();
+    await persistToken(tokenFile, MALFORMED_TOKEN);
+    const ctx = makeCtx();
+    applyTo(ctx, { transport: "cli" });
+    ctx.shell.serverProbeStatus = 401;
+    const root = ws("invalid-external-token");
+    ctx.shell.runResults.push(okRun("STATUS"));
+
+    const access = await fetchAccess(ctx);
+    assert.equal(access.serverReady, false);
+    await toolOf(ctx, "zg_status").execute({ root }, execOf(root));
+
+    const statusCall = ctx.shell.resolveCalls.find((row) =>
+      row.command.startsWith(STATUS_COMMAND_PREFIX),
+    );
+    assert.equal(statusCall?.env?.[SERVER_TOKEN_ENV], undefined);
+    assert.equal(readFileSync(tokenFile, "utf8"), MALFORMED_TOKEN);
+  });
+
+  it("显式 TOKEN_FILE：含空格的绝对路径用于卡片探活、五条前台命令和后台索引，不写默认文件", async () => {
+    const token = "e".repeat(48);
+    const root = ws("external-token-file-absolute");
+    const externalFile = path.join(root, "token file.txt");
+    writeFileSync(externalFile, `${token}\n`);
+    process.env[SERVER_TOKEN_FILE_ENV] = externalFile;
+
+    const ctx = makeCtx();
+    applyTo(ctx, { transport: "cli" });
+    ctx.shell.serverReady = true;
+    ctx.shell.runResults.push(
+      okRun("STATUS"),
+      okRun("INDEX"),
+      okRun("RG"),
+      okRun("CALLERS"),
+      okRun("CALLEES"),
+      okRun("BACKGROUND"),
+    );
+
+    const access = await fetchAccess(ctx);
+    assert.equal(access.serverReady, true);
+    assert.equal(ctx.shell.serverProbeCalls[0]?.authorization, `Bearer ${token}`);
+    assert.ok(!JSON.stringify(access).includes(token));
+
+    await toolOf(ctx, "zg_status").execute({ root }, execOf(root));
+    await toolOf(ctx, "zg_index").execute({ root, confirm: true }, execOf(root));
+    await toolOf(ctx, "zg_search").execute({ root, query: "hi", rg: true }, execOf(root));
+    await toolOf(ctx, "zg_callers").execute({ root, symbol: RELATION_SYMBOL }, execOf(root));
+    await toolOf(ctx, "zg_callees").execute({ root, symbol: RELATION_SYMBOL }, execOf(root));
+    await toolOf(ctx, "zg_index").execute({ root, confirm: true, background: true }, execOf(root));
+
+    const commands: [string, string][] = [
+      [STATUS_COMMAND_PREFIX, "zg_status"],
+      [INDEX_COMMAND_PREFIX, "zg_index"],
+      [RG_COMMAND_PREFIX, "zg_search"],
+      [CALLERS_COMMAND_PREFIX, "zg_callers"],
+      [CALLEES_COMMAND_PREFIX, "zg_callees"],
+    ];
+    for (const [prefix, toolName] of commands) {
+      const call = ctx.shell.resolveCalls.find((row) => row.command.startsWith(prefix));
+      const actualToken = call?.env?.[SERVER_TOKEN_ENV];
+      const actualTokenFile = call?.env?.[SERVER_TOKEN_FILE_ENV];
+      assert.equal(actualToken, token, `${toolName} 应读取外部 token 文件`);
+      assert.equal(actualTokenFile, externalFile, `${toolName} 应把原始 TOKEN_FILE 路径转发给 zg`);
+    }
+    const backgroundCall = ctx.shell.startCalls.find((row) =>
+      row.command.startsWith(INDEX_COMMAND_PREFIX),
+    );
+    const backgroundToken = backgroundCall?.env?.[SERVER_TOKEN_ENV];
+    const backgroundTokenFile = backgroundCall?.env?.[SERVER_TOKEN_FILE_ENV];
+    assert.equal(backgroundToken, token);
+    assert.equal(backgroundTokenFile, externalFile);
+    assert.equal(existsSync(tokenFilePath()), false, "外部文件不得触发插件默认 token 认领");
+    assert.equal(readFileSync(externalFile, "utf8"), `${token}\n`, "外部文件不得被改写");
+  });
+
+  it("相对 TOKEN_FILE 按业务命令工作目录解析，并保持原始路径转发", async () => {
+    const token = "e".repeat(48);
+    const root = ws("external-token-file-relative");
+    const tokenFileName = "token file.txt";
+    writeFileSync(path.join(root, tokenFileName), `${token}\n`);
+    process.env[SERVER_TOKEN_FILE_ENV] = tokenFileName;
+
+    const ctx = makeCtx();
+    applyTo(ctx, { transport: "cli" });
+    ctx.shell.runResults.push(okRun("STATUS"));
+    await toolOf(ctx, "zg_status").execute({ root }, execOf(root));
+
+    const statusCall = ctx.shell.resolveCalls.find((row) =>
+      row.command.startsWith(STATUS_COMMAND_PREFIX),
+    );
+    const statusToken = statusCall?.env?.[SERVER_TOKEN_ENV];
+    const statusTokenFile = statusCall?.env?.[SERVER_TOKEN_FILE_ENV];
+    assert.equal(statusToken, token);
+    assert.equal(statusTokenFile, tokenFileName);
+    assert.equal(existsSync(tokenFilePath()), false);
+  });
+
+  it("直接 TOKEN 优先于 TOKEN_FILE 和默认文件，且不覆盖外部文件", async () => {
+    const defaultToken = "a".repeat(48);
+    const fileToken = "b".repeat(48);
+    const directToken = "c".repeat(48);
+    await persistToken(tokenFilePath(), defaultToken);
+    const externalFile = path.join(ws("direct-token-priority"), "external.token");
+    writeFileSync(externalFile, fileToken);
+    process.env[SERVER_TOKEN_FILE_ENV] = externalFile;
+    process.env[SERVER_TOKEN_ENV] = directToken;
+
+    const ctx = makeCtx();
+    applyTo(ctx, { transport: "cli" });
+    ctx.shell.serverReady = true;
+    const root = ws("direct-token-cli");
+    ctx.shell.runResults.push(okRun("STATUS"));
+
+    const access = await fetchAccess(ctx);
+    assert.equal(access.serverReady, true);
+    assert.equal(ctx.shell.serverProbeCalls[0]?.authorization, `Bearer ${directToken}`);
+    await toolOf(ctx, "zg_status").execute({ root }, execOf(root));
+
+    const statusCall = ctx.shell.resolveCalls.find((row) =>
+      row.command.startsWith(STATUS_COMMAND_PREFIX),
+    );
+    const statusToken = statusCall?.env?.[SERVER_TOKEN_ENV];
+    const statusTokenFile = statusCall?.env?.[SERVER_TOKEN_FILE_ENV];
+    assert.equal(statusToken, directToken);
+    assert.equal(statusTokenFile, externalFile);
+    assert.equal(await readPersistedToken(tokenFilePath()), defaultToken);
+    assert.equal(readFileSync(externalFile, "utf8"), fileToken);
+  });
+
+  it("空直接 TOKEN 仍按显式变量优先：插件不回退读取 TOKEN_FILE", async () => {
+    const fileToken = "b".repeat(48);
+    const externalFile = path.join(ws("empty-direct-token"), "external.token");
+    writeFileSync(externalFile, fileToken);
+    process.env[SERVER_TOKEN_FILE_ENV] = externalFile;
+    process.env[SERVER_TOKEN_ENV] = "";
+
+    const ctx = makeCtx();
+    applyTo(ctx, { transport: "cli" });
+    ctx.shell.serverReady = true;
+    const root = ws("empty-direct-token-cli");
+    ctx.shell.runResults.push(okRun("STATUS"));
+
+    await toolOf(ctx, "zg_status").execute({ root }, execOf(root));
+    const statusCall = ctx.shell.resolveCalls.find((row) =>
+      row.command.startsWith(STATUS_COMMAND_PREFIX),
+    );
+    const statusToken = statusCall?.env?.[SERVER_TOKEN_ENV];
+    const statusTokenFile = statusCall?.env?.[SERVER_TOKEN_FILE_ENV];
+    assert.equal(statusToken, "");
+    assert.equal(statusTokenFile, externalFile);
+  });
+
+  it("显式 TOKEN_FILE 损坏或为目录时不删除、不认领，CLI 保留路径并按无有效 token 注入", async () => {
+    const externalFile = path.join(ws("invalid-external-token-file"), "token");
+    writeFileSync(externalFile, MALFORMED_TOKEN);
+    process.env[SERVER_TOKEN_FILE_ENV] = externalFile;
+
+    const ctx = makeCtx();
+    applyTo(ctx, { transport: "cli" });
+    ctx.shell.serverProbeStatus = 401;
+    const root = ws("invalid-external-token-file-cli");
+    ctx.shell.runResults.push(okRun("STATUS"));
+
+    const access = await fetchAccess(ctx);
+    assert.equal(access.serverReady, false);
+    await toolOf(ctx, "zg_status").execute({ root }, execOf(root));
+
+    const statusCall = ctx.shell.resolveCalls.find((row) =>
+      row.command.startsWith(STATUS_COMMAND_PREFIX),
+    );
+    assert.equal(statusCall?.env?.[SERVER_TOKEN_ENV], undefined);
+    assert.equal(statusCall?.env?.[SERVER_TOKEN_FILE_ENV], externalFile);
+    assert.equal(readFileSync(externalFile, "utf8"), MALFORMED_TOKEN);
+    assert.equal(existsSync(tokenFilePath()), false);
+
+    const directoryFile = path.join(ws("external-token-directory"), "token-dir");
+    mkdirSync(directoryFile);
+    process.env[SERVER_TOKEN_FILE_ENV] = directoryFile;
+    const directoryCtx = makeCtx();
+    applyTo(directoryCtx, { transport: "cli" });
+    directoryCtx.shell.serverProbeStatus = 401;
+    const directoryRoot = ws("external-token-directory-cli");
+    directoryCtx.shell.runResults.push(okRun("STATUS"));
+    await toolOf(directoryCtx, "zg_status").execute({ root: directoryRoot }, execOf(directoryRoot));
+    const directoryCall = directoryCtx.shell.resolveCalls.find((row) =>
+      row.command.startsWith(STATUS_COMMAND_PREFIX),
+    );
+    assert.equal(directoryCall?.env?.[SERVER_TOKEN_ENV], undefined);
+    assert.equal(directoryCall?.env?.[SERVER_TOKEN_FILE_ENV], directoryFile);
+    assert.equal(existsSync(directoryFile), true);
+  });
+
+  it("mcp 自启认领时重建损坏的插件默认 token；外部 TOKEN_FILE 不进入该路径", async () => {
+    const oldToken = MALFORMED_TOKEN;
+    await persistToken(tokenFilePath(), oldToken);
+
+    stubDaemonFetch([{ text: HIT_A, isError: false }]);
+    const ctx = makeCtx();
+    applyTo(ctx, { transport: "mcp" });
+    ctx.shell.serverReadyAutoFlip = true;
+    ctx.shell.runResults.push(okRun(SERVER_READY_OUTPUT));
+    const root = ws("mcp-rebuild-malformed-default-token");
+    await toolOf(ctx, "zg_search").execute({ root, query: "hi", rg: false }, execOf(root));
+
+    const startCall = ctx.shell.resolveCalls.find((row) => row.command === SERVER_START_COMMAND);
+    const claimedToken = startCall?.env?.[SERVER_TOKEN_ENV];
+    assert.match(claimedToken ?? "", /^[0-9a-f]{48}$/u);
+    assert.notEqual(claimedToken, oldToken);
+    assert.equal(await readPersistedToken(tokenFilePath()), claimedToken);
+    vi.unstubAllGlobals();
+  });
+
+  it("外部 TOKEN_FILE 下 MCP 冷启动：转发文件和 token，但不认领默认文件", async () => {
+    const token = "b".repeat(48);
+    const externalFile = path.join(ws("external-token-mcp-start"), "external token.txt");
+    writeFileSync(externalFile, `${token}\n`);
+    process.env[SERVER_TOKEN_FILE_ENV] = externalFile;
+
+    stubDaemonFetch([{ text: HIT_A, isError: false }]);
+    const ctx = makeCtx();
+    applyTo(ctx, { transport: "mcp" });
+    ctx.shell.serverReadyAutoFlip = true;
+    ctx.shell.runResults.push(okRun(SERVER_READY_OUTPUT));
+    const root = ws("external-token-mcp-root");
+
+    await toolOf(ctx, "zg_search").execute({ root, query: "hi", rg: false }, execOf(root));
+
+    const startCall = ctx.shell.resolveCalls.find((row) => row.command === SERVER_START_COMMAND);
+    const startToken = startCall?.env?.[SERVER_TOKEN_ENV];
+    const startTokenFile = startCall?.env?.[SERVER_TOKEN_FILE_ENV];
+    assert.equal(startToken, token);
+    assert.equal(startTokenFile, externalFile);
+    assert.equal(existsSync(tokenFilePath()), false);
+    assert.equal(readFileSync(externalFile, "utf8"), `${token}\n`);
+    vi.unstubAllGlobals();
   });
 
   it("卸载：仅对自启的 daemon 执行 zg --server off，且带同一枚 token", async () => {
@@ -6825,14 +7269,14 @@ describe("传输判定与 MCP lane", () => {
     ctx.shell.runResults.push(okRun(SERVER_READY_OUTPUT));
     await toolOf(ctx, "zg_search").execute({ root, query: "hi", rg: false }, execOf(root));
     const startToken = ctx.shell.resolveCalls.find((row) => row.command === SERVER_START_COMMAND)
-      ?.env?.["ZVEC_GREP_SERVER_TOKEN"];
+      ?.env?.[SERVER_TOKEN_ENV];
     assert.match(startToken ?? "", /^[0-9a-f]{48}$/u);
 
     // 断言只关心「有没有发 off」，与各 disposer 的先后无关，故并行触发。
     await Promise.all(ctx.effectDisposers.map((dispose) => dispose()));
     const offCall = ctx.shell.resolveCalls.find((row) => row.command === SERVER_STOP_COMMAND);
     assert.ok(offCall !== undefined, "自启后卸载必须停掉 daemon");
-    assert.equal(offCall.env?.["ZVEC_GREP_SERVER_TOKEN"], startToken);
+    assert.equal(offCall.env?.[SERVER_TOKEN_ENV], startToken);
     vi.unstubAllGlobals();
   });
 
@@ -6866,7 +7310,7 @@ describe("传输判定与 MCP lane", () => {
     const originalExecute = ctx.shell.execute;
     ctx.shell.execute = async (spec: unknown) => {
       const proc = await originalExecute(spec);
-      const token = (spec as ResolveRequest).env?.["ZVEC_GREP_SERVER_TOKEN"];
+      const token = (spec as ResolveRequest).env?.[SERVER_TOKEN_ENV];
       if (token !== undefined) {
         failure.stderr.text = `server rejected token ${token}`;
       }
@@ -6879,7 +7323,7 @@ describe("传输判定与 MCP lane", () => {
         const startCall = ctx.shell.resolveCalls.find(
           (row) => row.command === SERVER_START_COMMAND,
         );
-        const token = startCall?.env?.["ZVEC_GREP_SERVER_TOKEN"] ?? "";
+        const token = startCall?.env?.[SERVER_TOKEN_ENV] ?? "";
         assert.match(token, /^[0-9a-f]{48}$/u, "先确认取得的是真 token");
         assert.ok(message.includes("[token]"), "回执要标出被脱敏的位置");
         assert.ok(!message.includes(token), TOKEN_LEAK_MESSAGE);
@@ -6933,7 +7377,7 @@ describe("传输判定与 MCP lane", () => {
         const message = error instanceof Error ? error.message : String(error);
         const token =
           ctx.shell.resolveCalls.find((row) => row.command === SERVER_START_COMMAND)?.env?.[
-            "ZVEC_GREP_SERVER_TOKEN"
+            SERVER_TOKEN_ENV
           ] ?? "";
         assert.match(token, /^[0-9a-f]{48}$/u);
         assert.ok(message.includes("[token]"), "回执要标出被脱敏的位置");
@@ -6977,7 +7421,7 @@ describe("传输判定与 MCP lane", () => {
     await toolOf(ctx, "zg_search").execute({ root, query: "hi", rg: false }, execOf(root));
     const token =
       ctx.shell.resolveCalls.find((row) => row.command === SERVER_START_COMMAND)?.env?.[
-        "ZVEC_GREP_SERVER_TOKEN"
+        SERVER_TOKEN_ENV
       ] ?? "";
     assert.match(token, /^[0-9a-f]{48}$/u);
     const failure = okRun("");
@@ -7006,7 +7450,7 @@ describe("传输判定与 MCP lane", () => {
     await toolOf(ctx, "zg_search").execute({ root, query: "hi", rg: false }, execOf(root));
     const token =
       ctx.shell.resolveCalls.find((row) => row.command === SERVER_START_COMMAND)?.env?.[
-        "ZVEC_GREP_SERVER_TOKEN"
+        SERVER_TOKEN_ENV
       ] ?? "";
     assert.match(token, /^[0-9a-f]{48}$/u);
     const result = okRun("STATUS-OK");
@@ -7131,11 +7575,7 @@ describe("传输判定与 MCP lane", () => {
     const startCall = ctx.shell.resolveCalls.find((row) =>
       row.command.startsWith(SERVER_START_COMMAND),
     );
-    assert.equal(
-      startCall?.env?.["ZVEC_GREP_SERVER_TOKEN"],
-      known,
-      "应复用持久化 token，而不是另生成一枚",
-    );
+    assert.equal(startCall?.env?.[SERVER_TOKEN_ENV], known, "应复用持久化 token，而不是另生成一枚");
     rmSync(file, { force: true });
   });
 
@@ -7354,7 +7794,8 @@ describe("zg 索引参数能力探测（未发布 HEAD 的 --index-dir 与 FTS �
     assert.match(call?.command ?? "", /--fts-lang 'zh' --no-auto-code-filter/u);
   });
 
-  it("无自定义 HF 端点时探测不附加 env，仍按 help 放行", async () => {
+  it("无自定义 HF 端点且无 token 时探测不附加 env，仍按 help 放行", async () => {
+    await clearPersistedToken(tokenFilePath());
     const ctx = makeCtx();
     applyTo(ctx, { hfEndpoint: "" });
     ctx.shell.zgIndexHelpResult = {
@@ -7436,7 +7877,7 @@ describe("zg 索引参数能力探测（未发布 HEAD 的 --index-dir 与 FTS �
     await toolOf(ctx, "zg_index").execute({ root, confirm: true, ftsLang: "en" }, execOf(root));
     assert.equal(ctx.shell.indexHelpCalls.length, 1, "TTL 内能力缓存只探测一次");
     assert.match(
-      ctx.shell.indexHelpCalls[0]?.env?.["ZVEC_GREP_SERVER_TOKEN"] ?? "",
+      ctx.shell.indexHelpCalls[0]?.env?.[SERVER_TOKEN_ENV] ?? "",
       /^[0-9a-f]{48}$/u,
       "探测请求要带 daemon token",
     );

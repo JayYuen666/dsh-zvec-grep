@@ -73,5 +73,5 @@
   </g>
   <rect x="56" y="632" width="1068" height="56" rx="14" fill="#fff" fill-opacity=".03" stroke="#fff" stroke-opacity=".07"/>
   <rect x="70" y="644" width="3" height="32" rx="1.5" fill="url(#dsh-accent)"/>
-  <text x="86" y="665" font-size="13.5" class="copy">Local-first: the plugin writes only its daemon token (0600, removed on stop); credentials live in env names, never argv.</text>
+  <text x="86" y="665" font-size="13.5" class="copy">Local-first: only a plugin-managed token is written (0600, removed after successful stop); external TOKEN_FILE is read-only and never goes in argv.</text>
 </svg>

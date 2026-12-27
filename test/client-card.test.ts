@@ -53,7 +53,7 @@ function deferred<Value>(): Deferred<Value> {
   return { promise, resolve, reject };
 }
 
-/** 让 React 的微任务队列走完；写路径有 12 个串行 await，逐个放行。 */
+/** 让 React 的连续微任务队列走完，逐个放行写路径。 */
 async function settle(): Promise<void> {
   await Promise.resolve();
   await Promise.resolve();

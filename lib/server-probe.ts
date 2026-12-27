@@ -16,6 +16,8 @@
 // 探测请求形态与 lib/daemon-client.ts 的 initialize 同款但不 import 它——探测要独立于
 // 会话池（无会话状态、独立超时），且 daemon-client 的握手绑会话生命周期。
 
+import type { TokenReader } from "./daemon-token.ts";
+
 /** 就绪态缓存时长：daemon 可被随时 `zg --server on/off` 起停，比版本探测勤得多。 */
 const SERVER_READY_TTL_MS = 60_000;
 /** 探测自身超时：initialize 握手是纯读，不该借检索超时。语义与旧 CLI 探测不同——旧 10s 是
@@ -61,13 +63,10 @@ async function drain(res: Response): Promise<void> {
  * 注：插件自启的 daemon 带自生成 token，探测必须带同一枚 Bearer，否则 401 会被
  * 误读成「未就绪」并触发重复拉起（四路同源纪律见 host.ts 的 createDaemonHandle 头注）。
  */
-async function probeServerReady(
-  daemonUrl: string,
-  tokenOf: () => string | undefined,
-): Promise<boolean> {
+async function probeServerReady(daemonUrl: string, tokenOf: TokenReader): Promise<boolean> {
   const signal = AbortSignal.timeout(SERVER_READY_PROBE_TIMEOUT_MS);
   try {
-    const token = tokenOf();
+    const token = await tokenOf();
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
       Accept: "application/json, text/event-stream",
@@ -127,15 +126,15 @@ async function probeServerReady(
  * **并发不合并**：两条检索同时撞上 TTL 边界会各探一次，多发一发纯读 HTTP 而已——
  * 换来的是没有「在途 Promise 该不该共享」这层状态可测（与版本下限同一种做法）。
  */
-export function createZgServerGate(
-  daemonUrl: string,
-  tokenOf: () => string | undefined,
-): ZgServerGate {
+export function createZgServerGate(daemonUrl: string, tokenOf: TokenReader): ZgServerGate {
   let cachedAt = 0;
   let cachedReady = false;
   let probed = false;
   return {
     async ready(): Promise<boolean> {
+      // 首次探测前等持久化 token 加载完成；否则外部已带 token 的 daemon 会被误判 401，
+      // 并把未就绪缓存一个 TTL。加载失败时 tokenOf 自行回落 undefined，不阻塞探测。
+      await tokenOf();
       const now = Date.now();
       if (probed && now - cachedAt < SERVER_READY_TTL_MS) {
         return cachedReady;
