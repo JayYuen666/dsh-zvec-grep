@@ -476,9 +476,10 @@ export interface SearchArgs {
   revision?: unknown;
   /**
    * 文件发现模式（0.3.0 的 `zg --rg --files`）：不搜索内容，列出按当前过滤规则筛过的文件
-   * 清单（上游源码 `file_selection/policy.rs`：默认感知 .gitignore/.ignore/.rgignore 三件套、
-   * `paths.sort()` 排序、无结果上限）。它与穷举内容检索互斥——上游明拒 `--limit` 与
-   * `--rg --files` 组合，且 positional 参数全部按**路径**读，query 传进来会被当成路径。
+   * 清单（0.3.1 的上游 `file_selection/policy.rs` 默认感知 .gitignore/.ignore/.rgignore
+   * 三件套并排序、无结果上限；HEAD 的 `--rg --files` 不再保证顺序，排序需显式 `--sort path`）。
+   * 它与穷举内容检索互斥——上游明拒 `--limit` 与 `--rg --files` 组合，且 positional 参数
+   * 全部按**路径**读，query 传进来会被当成路径。
    */
   files?: unknown;
   limit?: unknown;
@@ -689,9 +690,11 @@ function buildIndexedCommand(
  *   `--fts` / `--vector` → "--rg cannot be combined with --hybrid, --fts, or --vector"
  *   `--category` → 引擎分类是索引侧维度，内容检索与文件发现都不消费它
  * 与其把模型交给一次子进程失败再原样回显 zg 的英文报错，不如在构造阶段就用本包的
- * 双语文案说清「这些是索引侧参数」——并且**不会静默丢掉**用户给的那一项。
+ * 双语文案说清「这些参数在穷举通道不可用」——并且**不会静默丢掉**用户给的那一项。
+ * 上游 HEAD 的 `--rg` 把参数直接交给内嵌 ripgrep，`--limit` 与 `--device` 也没有对应
+ * 旗标；这两个只在穷举内容通道拒绝（文件发现通道由 assertFilesArgs 用自己的文案拒绝）。
  */
-function assertExhaustiveArgs(args: SearchArgs, messages: ZvecGrepMessages): void {
+function indexedChannelConflicts(args: SearchArgs, messages: ZvecGrepMessages): string[] {
   const conflicts: string[] = [];
   if (boolOf(args.fuse, "fuse", messages)) {
     conflicts.push("fuse");
@@ -726,6 +729,23 @@ function assertExhaustiveArgs(args: SearchArgs, messages: ZvecGrepMessages): voi
   if (boolOf(args.trace, "trace", messages)) {
     conflicts.push("trace");
   }
+  return conflicts;
+}
+
+function assertExhaustiveArgs(
+  args: SearchArgs,
+  messages: ZvecGrepMessages,
+  includeRgOnly = true,
+): void {
+  const conflicts = indexedChannelConflicts(args, messages);
+  if (includeRgOnly) {
+    if (args.limit !== undefined && args.limit !== null) {
+      conflicts.push("limit");
+    }
+    if (optionalText(args.device, "device", messages, MAX_FILTER_CHARS).length > 0) {
+      conflicts.push("device");
+    }
+  }
   if (conflicts.length > 0) {
     throw new Error(fill(messages.exhaustiveConflicts, { names: conflicts.join(" | ") }));
   }
@@ -742,7 +762,7 @@ function assertExhaustiveArgs(args: SearchArgs, messages: ZvecGrepMessages): voi
  *     静默忽略——本包不静默收下用不上的参数。
  */
 function assertFilesArgs(args: SearchArgs, messages: ZvecGrepMessages): void {
-  assertExhaustiveArgs(args, messages);
+  assertExhaustiveArgs(args, messages, false);
   const conflicts: string[] = [];
   if (singleText(args, messages).length > 0) {
     conflicts.push("query");
@@ -792,19 +812,20 @@ function buildExhaustiveCommand(
   } else {
     parts.push(quote(pattern));
   }
-  parts.push("--limit", String(resolveLimit(args.limit, messages)));
   pushPathFilters(parts, args, messages, quote);
   pushTimeFilters(parts, args, messages, quote);
-  parts.push(deviceFlag(args.device, messages, quote), modeFlag(mode));
+  // 上游 HEAD 的 --rg 直接透传内嵌 ripgrep：limit 与 device 没有对应旗标，已在
+  // assertExhaustiveArgs 拒绝；--mode 由 zg 自己消费。
+  parts.push(modeFlag(mode));
   return assembled(parts, root, messages, args.platform ?? "posix");
 }
 
 /**
  * 文件发现通道（0.3.0 的 `zg --rg --files`）：不做内容搜索，按当前过滤规则列出文件清单。
- * 上游 `file_selection/policy.rs` 实证三条价值：默认感知 .gitignore/.ignore/.rgignore 三件套、
- * `paths.sort()` 排序、无结果上限（`--limit` 被上游明拒）。过滤面只收路径/时间两族
- * （上游 files_options 的映射面：globs/iglob/type/type-not/modified-after/before），
- * 其余参数由 assertFilesArgs 点名拒绝。
+ * 上游 0.3.1 的 `file_selection/policy.rs` 默认感知 .gitignore/.ignore/.rgignore 三件套
+ * 并排序，无结果上限（`--limit` 被上游明拒）；HEAD 的 `--rg --files` 不再保证顺序，
+ * 排序需显式 `--sort path`。过滤面只收路径/时间两族（上游 files_options 的映射面：
+ * globs/iglob/type/type-not/modified-after/before），其余参数由 assertFilesArgs 点名拒绝。
  */
 function buildFilesCommand(
   args: SearchArgs,
@@ -1486,7 +1507,7 @@ export interface RelationshipArgs {
   globs?: unknown;
   insensitiveGlobs?: unknown;
   limit?: unknown;
-  /** 仅 definitions：`--preview short|signatures|full`，缺省 short（HEAD 能力）。 */
+  /** 仅 definitions：`--preview none|short|full`，缺省 short（HEAD 能力）。 */
   preview?: unknown;
 }
 
@@ -1503,10 +1524,10 @@ function relationshipSymbolOf(value: unknown, messages: ZvecGrepMessages): strin
   return symbol;
 }
 
-/** 定义查询的展开粒度（上游 `DefinitionPreview`）；缺省 short。 */
-export type DefinitionPreview = "short" | "signatures" | "full";
+/** 定义查询的展开粒度（上游 `DefinitionPreview`）：none 仅签名、short 有界源码、full 完整实体；缺省 short。 */
+export type DefinitionPreview = "none" | "short" | "full";
 
-const DEFINITION_PREVIEW_VALUES = new Set<string>(["short", "signatures", "full"]);
+const DEFINITION_PREVIEW_VALUES = new Set<string>(["none", "short", "full"]);
 
 function isDefinitionPreview(value: unknown): value is DefinitionPreview {
   return typeof value === "string" && DEFINITION_PREVIEW_VALUES.has(value);

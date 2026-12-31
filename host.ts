@@ -2633,7 +2633,7 @@ async function runSearchTool(
     root: resolvedRoot,
     // 模型入参里的同名字段被这一行覆盖：平台档位只由宿主决定。
     platform: runtime.platform,
-    ...(channel === "files" ? {} : { limit: args["limit"] ?? readDefaultLimit(config) }),
+    ...(channel === "indexed" ? { limit: args["limit"] ?? readDefaultLimit(config) } : {}),
   };
   // 传输档判定（0.3.0 起）：只有索引通道可能走 MCP——穷举与文件发现上游恒 direct 语义，
   // daemon 的 MCP 面没有对应工具。

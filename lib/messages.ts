@@ -431,7 +431,8 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
     ftsDescription: "词法查询组（如标识符、报错串）",
     vectorDescription: "纯语义查询组",
     fuseDescription: "融合所有组为单一排名",
-    limitDescription: "每组最大条数 1-50，默认 10；越出区间直接报错",
+    limitDescription:
+      "每组最大条数 1-50，默认 10；越出区间直接报错；穷举词法与文件发现通道不接受该参数",
     previewDescription:
       "每条命中带的源码片段大小：none 只给锚点行、short 给锚点加一段有界上下文（默认）、full 给整段源码、detail 另附符号/签名/Range 等结构化字段并按文件分组",
     refreshDescription:
@@ -447,9 +448,9 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
     modifiedAfterDescription: "只搜该时间后修改的文件",
     modifiedBeforeDescription: "只搜该时间前修改的文件",
     deviceDescription:
-      "auto/cpu/metal/vulkan/cuda；默认 auto（Metal 加速，失败自动回退 CPU）。仅 CLI 传输消费：MCP 传输（守护进程）的检索面没有这一位，显式传入会被拒绝",
+      "auto/cpu/metal/vulkan/cuda；默认 auto（Metal 加速，失败自动回退 CPU）。仅 CLI 索引传输消费：MCP 传输（守护进程）的检索面没有这一位，穷举词法与文件发现通道也不接受该参数",
     filesDescription:
-      "文件发现模式（对应 zg --rg --files）：不搜索内容，按当前过滤规则（globs/fileTypes/modifiedAfter/…）列出文件清单——默认感知 .gitignore/.ignore/.rgignore，输出已排序且无条数上限（--limit 不适用）。与 query/queries/fts/vector/fuse/limit/preview/refresh 及全部索引侧参数互斥，也不发放 grep/rg 配额",
+      "文件发现模式（对应 zg --rg --files）：不搜索内容，按当前过滤规则（globs/fileTypes/modifiedAfter/…）列出文件清单——默认感知 .gitignore/.ignore/.rgignore，无条数上限（--limit 不适用），输出顺序不保证。与 query/queries/fts/vector/fuse/limit/preview/refresh 及全部索引侧参数互斥，也不发放 grep/rg 配额",
     categoryDescription: "引擎分类过滤（如 code、document），单个字符串或数组",
     categoryNotDescription: "排除的引擎分类，单个字符串或数组",
     nestedGitDescription:
@@ -711,7 +712,7 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
     symbolRequired: "symbol 必填，且不能为空字符串（符号名或带作用域的名字）",
     exhaustiveNeedsPattern: "穷举检索（rg=true）需要一个 query 作为匹配模式",
     exhaustiveConflicts:
-      "穷举检索（rg=true）与下列索引侧参数互斥：{names}。穷举是纯词法匹配，不支持这些参数；把它们去掉，或先建索引（zg_index）再用索引检索",
+      "穷举检索（rg=true）与下列参数互斥：{names}。穷举是纯词法匹配，不支持这些参数（上游 --rg 直接透传内嵌 ripgrep，limit 与 device 没有对应旗标）；把它们去掉，或先建索引（zg_index）再用索引检索",
     filesConflicts:
       "文件发现模式（files=true）与这些参数互斥：{names}。它只列文件、不搜内容——query 会被当成路径、limit 没有意义（上游明拒）、device 不参与文件发现；请去掉这些参数后重发",
     embeddingNotAllowed:
@@ -725,7 +726,7 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
     imageScanInvalid:
       "imageScan 只接受 auto、true、false（裸 true 等价开启；命令行上必须写成 --image=auto/--image=true/--image=false 的等号形式）。",
     definitionPreviewInvalid:
-      "preview 只接受 short、signatures、full 之一；缺省为 short（仅符号位置），full 会返回带内容的完整实体。",
+      "preview 只接受 none、short、full 之一；缺省为 short（有界源码），none 仅返回签名，full 返回完整实体。",
     revisionDescription:
       "仅在穷举/文件发现通道使用的 Git 修订（对应 zg --rg --rev <rev>），如提交哈希、分支或 HEAD~1。需要未发布 HEAD 构建与 experimentalHeadCli 开关；0.3.1 不支持。",
     imageScanDescription:
@@ -735,7 +736,7 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
     definitionsToolDescription:
       "查询某个符号的定义位置（对应 zg --find-definition）。返回文件、行列与可选代码片段。需要未发布 HEAD 构建与 experimentalHeadCli 开关；0.3.1 仅提供调用方/被调用方查询。",
     definitionPreviewDescription:
-      "定义结果的展开粒度：short（默认，仅位置）、signatures（含签名）或 full（含完整实体/代码片段）。",
+      "定义结果的展开粒度：none（仅签名）、short（默认，有界源码）或 full（完整实体/代码片段）。",
     indexDirMustBeAbsolute: "{name} 必须是绝对路径（收到 {received}）",
     indexOptionUnsupported:
       "当前安装的 zg 不支持 {option}。该选项需要支持它的新版 zvec-grep；请升级 zg 后重试，或去掉这个参数。",
@@ -748,7 +749,7 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
     exhaustiveFallbackNote:
       "[zvec-grep] 该工作区（含向上各级）尚无 zg 索引，已自动改用穷举词法检索（rg 模式）。结果是逐行字面匹配，不是语义相关度排序；需要语义检索请先 zg_index 建索引。",
     rgDescription:
-      "穷举词法检索（对应 zg --rg）：不需要索引，逐行字面匹配。留空则在工作区无索引时自动改用它、有索引时照常走索引检索。显式 false 可要求只用索引检索（无索引即报错）。它不支持 preview / refresh / fuse / symbolTypes / preferSymbol / fts / vector / queries / category，且不发放 grep/rg 配额",
+      "穷举词法检索（对应 zg --rg）：不需要索引，逐行字面匹配。留空则在工作区无索引时自动改用它、有索引时照常走索引检索。显式 false 可要求只用索引检索（无索引即报错）。它不支持 preview / refresh / fuse / symbolTypes / preferSymbol / fts / vector / queries / category / limit / device，且不发放 grep/rg 配额",
     intWithReceived: "{name} 必须是 >= {min} 的整数（收到 {received}）",
     intRequired: "{name} 必须是 >= {min} 的整数",
     guardRootRejected: "{name} 的 root 不被接受：{reason}",
@@ -829,7 +830,8 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
     ftsDescription: "Lexical query groups (identifiers, error strings)",
     vectorDescription: "Purely semantic query groups",
     fuseDescription: "Fuse all groups into a single ranking",
-    limitDescription: "Max hits per group, 1-50, default 10; a value outside that range is refused",
+    limitDescription:
+      "Max hits per group, 1-50, default 10; a value outside that range is refused. The exhaustive and file-discovery channels do not accept it",
     previewDescription:
       "How much source each hit carries: none anchor line only, short anchor plus a bounded context window (default), full the whole chunk, detail adds symbol/signature/Range metadata grouped per file",
     refreshDescription:
@@ -845,9 +847,9 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
     modifiedAfterDescription: "Only search files modified after this time",
     modifiedBeforeDescription: "Only search files modified before this time",
     deviceDescription:
-      "auto/cpu/metal/vulkan/cuda; default auto (Metal acceleration, falls back to CPU on failure). Consumed by the CLI transport only: the daemon (MCP transport) search surface has no such knob, and passing it is refused",
+      "auto/cpu/metal/vulkan/cuda; default auto (Metal acceleration, falls back to CPU on failure). Consumed by the CLI indexed transport only: the daemon (MCP transport) search surface has no such knob, and the exhaustive and file-discovery channels do not accept it either",
     filesDescription:
-      "File discovery mode (zg --rg --files): no content search — lists the files matching the current filters (globs/fileTypes/modifiedAfter/…). Respects .gitignore/.ignore/.rgignore by default; the list is sorted and uncapped (--limit does not apply). Conflicts with query/queries/fts/vector/fuse/limit/preview/refresh and every index-side parameter, and grants no grep/rg quota",
+      "File discovery mode (zg --rg --files): no content search — lists the files matching the current filters (globs/fileTypes/modifiedAfter/…). Respects .gitignore/.ignore/.rgignore by default; the list is uncapped (--limit does not apply) and its order is not guaranteed. Conflicts with query/queries/fts/vector/fuse/limit/preview/refresh and every index-side parameter, and grants no grep/rg quota",
     categoryDescription:
       "Engine category filter (e.g. code, document), a single string or an array",
     categoryNotDescription: "Engine categories to exclude, a single string or an array",
@@ -1213,8 +1215,9 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
       "symbol is required and must not be empty (a symbol name or scope-qualified name)",
     exhaustiveNeedsPattern: "exhaustive search (rg=true) needs a query to use as the pattern",
     exhaustiveConflicts:
-      "exhaustive search (rg=true) conflicts with these indexed-search parameters: {names}. " +
-      "Exhaustive search is pure lexical matching and does not support them; drop them, or build " +
+      "exhaustive search (rg=true) conflicts with these parameters: {names}. " +
+      "Exhaustive search is pure lexical matching and does not support them (upstream --rg forwards " +
+      "flags to embedded ripgrep; limit and device have no corresponding flags); drop them, or build " +
       "an index first (zg_index) and search the index",
     filesConflicts:
       "file discovery (files=true) conflicts with these parameters: {names}. It only lists files " +
@@ -1240,7 +1243,7 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
     imageScanInvalid:
       "imageScan must be one of auto, true, or false (bare true means enabled; on the command line use the equals form --image=auto/--image=true/--image=false).",
     definitionPreviewInvalid:
-      "preview must be one of short, signatures, or full. Default is short (locations only); full returns complete entities with content.",
+      "preview must be one of none, short, or full. Default is short (bounded source); none returns signatures only, and full returns complete entities.",
     revisionDescription:
       "Git revision for the exhaustive or file-listing channel (zg --rg --rev <rev>), such as a commit hash, branch, or HEAD~1. Requires an unreleased HEAD build and experimentalHeadCli; unsupported on 0.3.1.",
     imageScanDescription:
@@ -1250,7 +1253,7 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
     definitionsToolDescription:
       "Find the definition locations of a symbol (zg --find-definition), including file, line/column, and optional snippets. Requires an unreleased HEAD build and experimentalHeadCli; 0.3.1 only provides callers/callees queries.",
     definitionPreviewDescription:
-      "Expansion level for definition results: short (default, locations only), signatures (with signatures), or full (complete entities and snippets).",
+      "Expansion level for definition results: none (signatures only), short (default, bounded source), or full (complete entities and snippets).",
     indexDirMustBeAbsolute: "{name} must be an absolute path (received {received})",
     indexOptionUnsupported:
       "The installed zg does not support {option}. This option needs a newer zvec-grep that " +
@@ -1278,7 +1281,7 @@ export const MESSAGES: MessagesCatalog<ZvecGrepMessages> = {
       "Leave it unset to fall back to it automatically when the workspace has no index, and to use " +
       "the index when one exists. An explicit false demands indexed search only (an error when there " +
       "is no index). It does not support preview / refresh / fuse / symbolTypes / preferSymbol / fts " +
-      "/ vector / queries / category, and it grants no grep/rg quota",
+      "/ vector / queries / category / limit / device, and it grants no grep/rg quota",
     intWithReceived: "{name} must be an integer >= {min} (received {received})",
     intRequired: "{name} must be an integer >= {min}",
     guardRootRejected: "the root given to {name} is not accepted: {reason}",

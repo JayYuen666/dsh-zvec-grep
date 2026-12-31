@@ -74,7 +74,6 @@ describe("点对点：本包构造的命令行 vs 真 zg CLI", () => {
         fileTypes: ["ts"],
         excludedFileTypes: ["md"],
         modifiedAfter: "2020-01-01",
-        device: "auto",
       },
       messages,
       clientModeOf(undefined, messages),
@@ -101,25 +100,32 @@ describe("点对点：本包构造的命令行 vs 真 zg CLI", () => {
     expect(result.stdout).toContain("Unavailable (index not configured)");
   }, 30_000);
 
-  it("穷举通道的冲突集合与实测报错原文一致（0.3.0 的两条合并文案）", async () => {
+  it("穷举通道的冲突集合在真 zg 上仍被拒绝（兼容 0.3.0 合并文案与 HEAD 的 rg 透传报错）", async () => {
     // lib/cli.ts 的 assertExhaustiveArgs 把这一整组拦在构造期，理由是这些实测原文；
     // 上游一旦改口，本包给出的中文指引会与真报错对不上——这里逐条对。0.3.0 把
-    // preview/refresh/trace/symbol 合并成一句、hybrid/fts/vector/fuse 合并成另一句。
+    // preview/refresh/trace/symbol 合并成一句、hybrid/fts/vector/fuse 合并成另一句；
+    // HEAD 的 --rg 把参数直接交给内嵌 ripgrep，报 unrecognized flag / unexpected argument。
     const cases: [string, RegExp][] = [
       [
         "--preview short",
-        /--rg cannot be combined with indexed preview, trace, refresh, or symbol options/u,
+        /--rg cannot be combined with indexed preview, trace, refresh, or symbol options|unrecognized flag.*--preview|unexpected argument.*--preview/iu,
       ],
       [
         "--refresh wait",
-        /--rg cannot be combined with indexed preview, trace, refresh, or symbol options/u,
+        /--rg cannot be combined with indexed preview, trace, refresh, or symbol options|unrecognized flag.*--refresh|unexpected argument.*--refresh/iu,
       ],
       [
         "--trace",
-        /--rg cannot be combined with indexed preview, trace, refresh, or symbol options/u,
+        /--rg cannot be combined with indexed preview, trace, refresh, or symbol options|unrecognized flag.*--trace|unexpected argument.*--trace/iu,
       ],
-      ["--fuse", /--rg cannot be combined with --hybrid, --fts, --vector, or --fuse/u],
-      ["--fts authService", /--rg cannot be combined with --hybrid, --fts, --vector, or --fuse/u],
+      [
+        "--fuse",
+        /--rg cannot be combined with --hybrid, --fts, --vector, or --fuse|unrecognized flag.*--fuse|unexpected argument.*--fuse/iu,
+      ],
+      [
+        "--fts authService",
+        /--rg cannot be combined with --hybrid, --fts, --vector, or --fuse|unrecognized flag.*--fts|unexpected argument.*--fts/iu,
+      ],
     ];
     const outcomes = await inOrder(
       cases.map(

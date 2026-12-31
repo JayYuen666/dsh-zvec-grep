@@ -2,6 +2,23 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The deviations below are deliberate: version headings carry no release date (publish times are recorded by the registry — `npm view <package> time`), and a release may add sections beyond the standard six, such as `Not changed, deliberately` and `Earlier`.
 
+## 0.2.3
+
+### 宿主 `0.4.1-alpha.1` 适配与 zg HEAD 契约对齐
+
+#### Changed
+
+- **宿主线前移到 `0.4.1-alpha.1`。** `engines.dsh`、dsh 家族 peer 与精确 devDependencies 统一到 `0.4.1-alpha.1`；`@deepseek-ai/cordis` 到 `4.3.1-alpha.1`、`@deepseek-ai/cordis-plugin-group` 到 `1.3.1-alpha.1`、`@deepseek-ai/cordis-plugin-timer` 到 `1.4.1-alpha.1`、`@deepseek-ai/schemastery` 到 `3.21.1-alpha.1`；shared 下限随根 catalog 抬到 `^0.3.11`。两份 README、锁文件、`pnpm-workspace.yaml` 与 `.gates/baseline.json` 同步。
+- **宿主升级兼容面核对。** 逐项核对 `0.4.0-rc.2` 与 `0.4.1-alpha.1` 升级指南及宿主源码。插件未使用被移除或改名的 Cordis 生命周期接口，也未引用 `isBailed`、`fiber.uid`、`assertActive` 或 `fiber.signal`；未调用 `ctx.fs.writeText` / `writeBytes`；Remote 三个方法只返回 JSON，无二进制字段；`cordis.patch.yml` 未引用 `preset-cordis`；`tools/pre-execute` 监听器返回 `next()` 或 `{ kind: 'ask' }`。宿主升级本身未引起生产代码改动，测试台架的 `ctx.plugin()` 改为 `ctx.use()`。
+- **`zg_definitions` 的 preview 枚举对齐上游 HEAD。** `preview` 从 `short|signatures|full` 改为 `none|short|full`，`none` 仅返回签名；工具 schema、命令构造、中英文案与测试同步。
+- **穷举通道不再发送 `--limit` 与 `--device`。** 上游 HEAD 的 `--rg` 直接透传内嵌 ripgrep，没有这两个旗标；`lib/cli.ts` 在构造阶段把它们与索引侧参数一并列入冲突，`host.ts` 只在索引通道注入默认 `limit`，中英文案、README 与测试同步。
+- **文件发现通道的排序说明对齐上游 HEAD。** `zg --rg --files` 不再保证排序，排序需显式 `--sort path`；`files` 的参数说明与 README 改为“输出顺序不保证”。
+- **`lib/zg-version.ts` 注释中的上游路径更新为 `rust/crates/zg-cli/src/main.rs`。**
+
+#### Tests
+
+- 本仓 `check` 通过：57 个测试文件 / 1086 条用例，覆盖率四项 100%，装配冒烟与门禁通过；`verify:dsh-compat` 版本门 7/7 通过。
+
 ## 0.2.2
 
 ### 宿主 `0.4.0-rc.1` 适配与审批语义修复

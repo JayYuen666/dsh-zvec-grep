@@ -40,7 +40,7 @@ export function relationshipToolParameters(
   if (options.preview === true) {
     properties["preview"] = {
       type: "string",
-      enum: ["short", "signatures", "full"],
+      enum: ["none", "short", "full"],
       description: registered.definitionPreviewDescription,
     };
   }

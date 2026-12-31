@@ -130,7 +130,7 @@ describe("真实宿主：工具执行面", () => {
   });
 
   describe("真实宿主：行 config 经 cordis 装载期落到 shell 请求上", () => {
-    it("defaultLimit / searchTimeoutMs 从行 config 走进官方执行器请求", async () => {
+    it("searchTimeoutMs 从行 config 走进执行器请求，defaultLimit 不注入穷举通道", async () => {
       const host = await startHost({ config: { defaultLimit: 3, searchTimeoutMs: 4321 } });
       const ws = workspace();
       try {
@@ -140,7 +140,7 @@ describe("真实宿主：工具执行面", () => {
         // 版本探测之外的第一条前台请求就是这次检索。
         const call = firstCall(host, "zg --rg");
 
-        expect(call.spec.command).toContain("--limit 3");
+        expect(call.spec.command).not.toContain("--limit");
         expect(call.spec.timeoutMs).toBe(4321);
         expect(call.spec.stdoutMaxBytes).toBe(400_000);
         expect(call.spec.onExpiry).toBe("kill");

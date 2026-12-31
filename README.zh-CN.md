@@ -12,7 +12,7 @@
   <a href="https://github.com/JayYuen666/dsh-zvec-grep/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/JayYuen666/dsh-zvec-grep/ci.yml?branch=main&style=flat-square&label=ci" alt="ci" /></a>
   <img src="https://img.shields.io/badge/license-MIT-4c1?style=flat-square" alt="MIT" />
   <img src="https://img.shields.io/badge/node-%5E24.22.3%20%7C%7C%20%3E%3D26.13.1-4c1?style=flat-square&logo=nodedotjs&logoColor=white" alt="node" />
-  <img src="https://img.shields.io/badge/dsh-%5E0.4.0--rc.1-658EFF?style=flat-square" alt="dsh" />
+  <img src="https://img.shields.io/badge/dsh-%5E0.4.1--alpha.1-658EFF?style=flat-square" alt="dsh" />
   <a href="https://github.com/deepseek-ai/deepseek-harness"><img src="https://img.shields.io/badge/powered_by_dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white" alt="powered by dsh" /></a>
 </p>
 
@@ -49,15 +49,15 @@ dsh plugin --profile web add @jayyuen66/dsh-zvec-grep
 卸载用 `dsh plugin --profile web remove @jayyuen66/dsh-zvec-grep`。包在公共 npm registry 上，不需要凭据，也不需要 scoped-registry 配置行。
 
 - **Node.js `^24.22.3 || >=26.13.1`**（24.x 线为 24.22.3 及以上，或 26.13.1 及以上；纯 ESM；`engines.node` 与宿主 Node 支持范围一致；宿主能否启动仍由宿主自己的 `engines.node` 决定）。
-- **宿主 `dsh` 在 `^0.4.0-rc.1` 这条线上（含更晚的 `0.4.x`）。** 宿主读 `engines.dsh`（`^0.4.0-rc.1`）且**单独决定**——该字段在场时兼容性先于 `peerDependencies` 判定，prerelease 参与比较。`0.4.x` 里不低于 `0.4.0-rc.1` 的都通过宿主装载门；npm 的严格 peer 解析从 `^0.4.0-rc.1` 起算。窗口外的宿主需要风险授权 `dsh plugin --profile <p> allow-version <pkg>@<ver> --dsh-version <确切版本> --accept-risk`。支持窗口是滚动的：本包在发布时把窗口内的每个已发布宿主版本逐版取证（判据是宿主 `--dump-config` 里本包的层行；设置卡与它的命名空间调用另在发布基线上全量取证一次），窗口滚动后重新取证，不把这一句里的版本号当长期承诺。
-- **`dependencies` 里只有 `@jayyuen66/dsh-plugin-shared` 与 `zod`**（后者走伞根 catalog，供设置卡的 strict codec 校验）。按值导入的宿主包落 peer（写同一条 `^0.4.0-rc.1` 窗口）并在 devDependencies 同版钉版；仅作类型使用的 `@deepseek-ai/*` 会在构建期擦除、运行期服务由宿主注入，只在 devDependencies 钉版。peer 集合与 dev 精确版本由 `test/publish-manifest.test.ts` 钉着。按值导入的宿主包（schemastery、typert-protocol、dsh-error、atomic-write 与 shared 文本模块带来的 output-retention）缺一枚就是装载期 `ERR_MODULE_NOT_FOUND`。`@deepseek-ai/dsh-fs-patch` 是 `dsh-plugin-shared` 的普通运行期依赖，不再在本包 peer/dev 中重复声明；`fast-xml-parser` 仍保留在 `devDependencies`，shared 的 SVG 校验脚本会使用它。
+- **宿主 `dsh` 在 `^0.4.1-alpha.1` 这条线上（含更晚的 `0.4.x`）。** 宿主读 `engines.dsh`（`^0.4.1-alpha.1`）且**单独决定**——该字段在场时兼容性先于 `peerDependencies` 判定，prerelease 参与比较。`0.4.x` 里不低于 `0.4.1-alpha.1` 的都通过宿主装载门；npm 的严格 peer 解析从 `^0.4.1-alpha.1` 起算。窗口外的宿主需要风险授权 `dsh plugin --profile <p> allow-version <pkg>@<ver> --dsh-version <确切版本> --accept-risk`。支持窗口是滚动的：本包在发布时把窗口内的每个已发布宿主版本逐版取证（判据是宿主 `--dump-config` 里本包的层行；设置卡与它的命名空间调用另在发布基线上全量取证一次），窗口滚动后重新取证，不把这一句里的版本号当长期承诺。
+- **`dependencies` 里只有 `@jayyuen66/dsh-plugin-shared` 与 `zod`**（后者走伞根 catalog，供设置卡的 strict codec 校验）。按值导入的宿主包落 peer（写同一条 `^0.4.1-alpha.1` 窗口）并在 devDependencies 同版钉版；仅作类型使用的 `@deepseek-ai/*` 会在构建期擦除、运行期服务由宿主注入，只在 devDependencies 钉版。peer 集合与 dev 精确版本由 `test/publish-manifest.test.ts` 钉着。按值导入的宿主包（schemastery、typert-protocol、dsh-error、atomic-write 与 shared 文本模块带来的 output-retention）缺一枚就是装载期 `ERR_MODULE_NOT_FOUND`。`@deepseek-ai/dsh-fs-patch` 是 `dsh-plugin-shared` 的普通运行期依赖，不再在本包 peer/dev 中重复声明；`fast-xml-parser` 仍保留在 `devDependencies`，shared 的 SVG 校验脚本会使用它。
 - **随包发什么**：`host.js`、`client.js`、`cordis.patch.yml`、`icon.svg`、两份 README、`CHANGELOG.md`、`THIRD_PARTY_NOTICES.md`、`locale/` 与 `docs/`；产物由 `prepack` 现产，不入库。
 
 ### <img src="https://api.iconify.design/lucide/arrow-down-to-line.svg?color=%23658EFF&height=22" height="22" width="22" align="absmiddle" alt="" /> shared 的版本下限
 
 如果你的 profile 用 pnpm `overrides` 把 `@jayyuen66/dsh-plugin-shared` 钉在某个版本，那个值必须不低于本包声明的版本。钉得更低就会装到一份缺少运行期所导入名字的产物，宿主起来时报 `N entries did not activate` 加 `does not provide an export named ...`——包装得上、永远不加载，单仓 CI 看不见。
 
-bundle 顺序也会影响这件事：alpha.3 起，多个 bundle 插入同名 `dsh-plugin-shared` 行时，由 `dsh.profile.bundles` 里最靠前且声明该依赖的 bundle 决定加载哪份，但不要依赖哪一次插入最终生效——请让每一份被插入的副本都不低于本包声明的版本，混装新旧插件时先统一升级。本包声明 `^0.3.10`：客户端样式表（`meta.stylesheets`）与 `ProgressBar` 不在 `0.3.1` 里，保存回路的 `useInvalidFields.clear({ guard })` 不在 `0.3.2` 里，本包 `scripts/gates.mjs` 用的 `./tool/gates` 不在 `0.3.3` 里，那条入口承载的基线只读导出不在 `0.3.4` 里，`./client` 的 `remoteServiceKey` 不在 `0.3.7` 里，宿主 `0.4.0-rc.1` 线从 `0.3.10` 起对齐，不要把范围往下调——那会静默丢掉设置卡样式、在途保存的守卫、门禁基线面或远程服务键。发布与单仓 CI 请以 `0.3.10` 作为实际下限。shared `0.3.10` 已发布，伞根 catalog 现为 `^0.3.10`，`verify:published` 也能解析到所需副本。
+bundle 顺序也会影响这件事：alpha.3 起，多个 bundle 插入同名 `dsh-plugin-shared` 行时，由 `dsh.profile.bundles` 里最靠前且声明该依赖的 bundle 决定加载哪份，但不要依赖哪一次插入最终生效——请让每一份被插入的副本都不低于本包声明的版本，混装新旧插件时先统一升级。本包声明 `^0.3.11`：客户端样式表（`meta.stylesheets`）与 `ProgressBar` 不在 `0.3.1` 里，保存回路的 `useInvalidFields.clear({ guard })` 不在 `0.3.2` 里，本包 `scripts/gates.mjs` 用的 `./tool/gates` 不在 `0.3.3` 里，那条入口承载的基线只读导出不在 `0.3.4` 里，`./client` 的 `remoteServiceKey` 不在 `0.3.7` 里，宿主 `0.4.1-alpha.1` 线从 `0.3.11` 起对齐，不要把范围往下调——那会静默丢掉设置卡样式、在途保存的守卫、门禁基线面或远程服务键。发布与单仓 CI 请以 `0.3.11` 作为实际下限。shared `0.3.11` 已发布，伞根 catalog 现为 `^0.3.11`，`verify:published` 也能解析到所需副本。
 
 ## <img src="https://api.iconify.design/lucide/circle-check.svg?color=%23658EFF&height=22" height="22" width="22" align="absmiddle" alt="" /> 确认它真的在工作
 
@@ -103,7 +103,7 @@ bundle 顺序也会影响这件事：alpha.3 起，多个 bundle 插入同名 `d
 ### zg_callers / zg_callees
 
 - 0.3.1 新增的符号关系查询：`zg_callers` 返回已知符号的入向调用点（调用方定义与调用文件位置），`zg_callees` 返回出向调用点（被调用方定义与调用文件位置）。模型应先从 `zg_search` 等渠道拿到确切符号名再查关系；空结果不证明关系不存在。
-- `symbol` 必填，trim 后 1–1024 个 Unicode 字符（`MAX_SYMBOL_CHARS=1024`，按码位计数，同 zg 的 `chars().count()`）；`root` 可省略，规则同其他工具。命令形状固定为 `zg --callers|--callees --limit N [--glob x]... [--iglob y]... --mode <mode> -- '<symbol>' '<root>'`：所有旗标在 `--` 之前，符号与根路径在其后，避免 `-` 开头的符号被 clap 当成选项。打开 `experimentalHeadCli` 后，`zg_definitions` 对应 HEAD 的 `zg --find-definition`，并接受 `preview=short|signatures|full`；缺省为 `short`。
+- `symbol` 必填，trim 后 1–1024 个 Unicode 字符（`MAX_SYMBOL_CHARS=1024`，按码位计数，同 zg 的 `chars().count()`）；`root` 可省略，规则同其他工具。命令形状固定为 `zg --callers|--callees --limit N [--glob x]... [--iglob y]... --mode <mode> -- '<symbol>' '<root>'`：所有旗标在 `--` 之前，符号与根路径在其后，避免 `-` 开头的符号被 clap 当成选项。打开 `experimentalHeadCli` 后，`zg_definitions` 对应 HEAD 的 `zg --find-definition`，并接受 `preview=none|short|full`（`none` 仅返回签名）；缺省为 `short`。
 - `limit` 省略默认 20（`DEFAULT_RELATIONSHIP_LIMIT`），参数说明写明合法区间 1–50，运行时同样拒绝越界值；`globs` / `insensitiveGlobs` 过滤规则同 zg_search 的 path filter。恒走 CLI 通道，不发放 grep/rg 配额，`indexFiles` / `globs` 等路径不适用。
 - 这些查询需要图索引：未建图索引时 zg 报 `ZG.ENGINE.UNSUPPORTED`（graph support is disabled）。只有用户授权时才用 `zg_index` 的 `graph=true` 开启，已有索引需同时 `rebuild=true`。
 
@@ -129,7 +129,7 @@ bundle 顺序也会影响这件事：alpha.3 起，多个 bundle 插入同名 `d
 ### rg 开关
 
 - `rg` 留空：工作区**及其向上各级**都没有索引时自动改走穷举匹配，并在结果前声明「这是逐行字面匹配，不是语义排序」。`rg=true` 强制；`rg=false` 拒绝改道（zg 报 `WORKSPACE_INDEX_NOT_FOUND`）。
-- 穷举检索**不发放** grep/rg 配额：它不读索引。冲突旗标（`preview` / `refresh` / `symbol-type` / `prefer-symbol` / `fuse` / `fts` / `vector`、`trace`，以及非空 `queries`——穷举通道只认单条 `query`）在构造期拒绝并列出；没有 `hits:` 计数行，命中摘要自动不出。
+- 穷举检索**不发放** grep/rg 配额：它不读索引。冲突旗标（`preview` / `refresh` / `symbol-type` / `prefer-symbol` / `fuse` / `fts` / `vector`、`trace`、`limit`、`device`，以及非空 `queries`——穷举通道只认单条 `query`）在构造期拒绝并列出。上游 `--rg` 把参数直接交给内嵌 ripgrep，没有总条数 `--limit` 或 `--device` 旗标；没有 `hits:` 计数行，命中摘要自动不出。
 
 ### root 判据
 

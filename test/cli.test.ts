@@ -561,15 +561,15 @@ function built(args: Record<string, unknown>): BuiltCommand {
 }
 
 describe("穷举词法通道（buildSearchCommand 的 exhaustive 分支）", () => {
-  it("缺省构造：0.3.0 顶层 --rg + pattern + limit + 设备 + 模式，绝不带索引侧旗标", () => {
+  it("缺省构造：顶层 --rg + pattern + 模式，不发索引侧/limit/device 旗标", () => {
     const { command, workdir } = built({});
     assert.equal(workdir, "/ws");
-    assert.equal(command, "zg --rg 'parseConfig' --limit 10 --device 'auto' --mode auto");
+    assert.equal(command, "zg --rg 'parseConfig' --mode auto");
   });
 
   it("pattern 以 '-' 开头走 -e（实测 --rg 自己的约定，不是索引通道那套显式路由）", () => {
     const { command } = built({ query: "-foo" });
-    assert.equal(command, "zg --rg -e '-foo' --limit 10 --device 'auto' --mode auto");
+    assert.equal(command, "zg --rg -e '-foo' --mode auto");
   });
 
   it("路径过滤与时间过滤照常透传（实测这四类旗标在 --rg 下均被 zg 接受）", () => {
@@ -604,6 +604,8 @@ describe("穷举词法通道（buildSearchCommand 的 exhaustive 分支）", () 
       [{ refresh: "off" }, "refresh"],
       [{ symbolTypes: ["class"] }, "symbolTypes"],
       [{ preferSymbol: true }, "preferSymbol"],
+      [{ limit: 5 }, "limit"],
+      [{ device: "cpu" }, "device"],
     ];
     for (const [args, name] of cases) {
       assert.throws(() => built(args), new RegExp(name, "u"), `${name} 应当被点名拒绝`);
@@ -612,8 +614,8 @@ describe("穷举词法通道（buildSearchCommand 的 exhaustive 分支）", () 
 
   it("多项冲突一次列全，顺序按校验次序固定（模型一轮就能改对）", () => {
     assert.throws(
-      () => built({ fuse: true, preview: "none", fts: ["x"] }),
-      /穷举检索（rg=true）与下列索引侧参数互斥：fuse \| fts \| preview/u,
+      () => built({ fuse: true, preview: "none", fts: ["x"], limit: 5, device: "cpu" }),
+      /穷举检索（rg=true）与下列参数互斥：fuse \| fts \| preview \| limit \| device/u,
     );
   });
 
@@ -626,7 +628,7 @@ describe("穷举词法通道（buildSearchCommand 的 exhaustive 分支）", () 
           "auto",
           "exhaustive",
         ),
-      /conflicts with these indexed-search parameters: fuse[\s\S]*build an index/u,
+      /conflicts with these parameters: fuse[\s\S]*build an index/u,
     );
   });
 });
@@ -668,10 +670,7 @@ describe("文件发现通道（buildSearchCommand 的 files 分支，0.3.0 新�
   });
 
   it("files 通道继承穷举的索引侧冲突（fuse/preview 等同样点名）", () => {
-    assert.throws(
-      () => builtFiles({ fuse: true }),
-      /穷举检索（rg=true）与下列索引侧参数互斥：fuse/u,
-    );
+    assert.throws(() => builtFiles({ fuse: true }), /穷举检索（rg=true）与下列参数互斥：fuse/u);
     assert.throws(() => builtFiles({ preview: "full" }), /preview/u);
   });
 });
@@ -1514,7 +1513,7 @@ describe("检索追踪开关", () => {
           "auto",
           "exhaustive",
         ),
-      /穷举检索（rg=true）与下列索引侧参数互斥：trace/u,
+      /穷举检索（rg=true）与下列参数互斥：trace/u,
     );
   });
 });
@@ -1797,12 +1796,12 @@ describe("未发布 HEAD 能力的命令拼装（实验开关在宿主侧控制�
     ).command;
     assert.equal(defaultPreview, "zg --find-definition --limit 20 --mode auto -- 'foo' '/ws'");
 
-    const signatures = buildRelationshipCommand(
-      { root: "/ws", symbol: "foo", preview: "signatures" },
+    const signaturesOnly = buildRelationshipCommand(
+      { root: "/ws", symbol: "foo", preview: "none" },
       zhMessages,
       "definitions",
     ).command;
-    assert.ok(signatures.includes("--preview signatures"), signatures);
+    assert.ok(signaturesOnly.includes("--preview none"), signaturesOnly);
 
     assert.throws(
       () =>
@@ -1811,7 +1810,7 @@ describe("未发布 HEAD 能力的命令拼装（实验开关在宿主侧控制�
           zhMessages,
           "definitions",
         ),
-      /preview 只接受 short、signatures、full/u,
+      /preview 只接受 none、short、full/u,
     );
   });
 });

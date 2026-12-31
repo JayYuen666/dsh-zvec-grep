@@ -5348,10 +5348,7 @@ describe("穷举词法检索通道", () => {
     const out = (await toolOf(ctx, "zg_search").execute({ root, query: "hit" }, execOf(root))) as {
       text: string;
     };
-    assert.equal(
-      ctx.shell.resolveCalls[0]?.command,
-      "zg --rg 'hit' --limit 10 --device 'auto' --mode auto",
-    );
+    assert.equal(ctx.shell.resolveCalls[0]?.command, "zg --rg 'hit' --mode auto");
     assert.ok(
       out.text.startsWith(MESSAGES.zh.exhaustiveFallbackNote),
       "自动改道必须声明，否则就是静默给出与请求不符的答案",
@@ -5470,7 +5467,7 @@ describe("穷举词法检索通道", () => {
           { root, query: "hi", rg: true, preview: "full" },
           execOf(root),
         ),
-      /穷举检索（rg=true）与下列索引侧参数互斥：preview/u,
+      /穷举检索（rg=true）与下列参数互斥：preview/u,
     );
     assert.equal(ctx.shell.resolveCalls.length, 0, "构造阶段就该停，不该起子进程");
   });

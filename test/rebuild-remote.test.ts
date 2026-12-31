@@ -305,7 +305,7 @@ describe("官方 Typert Remote 源模式：重建服务", () => {
       },
     };
     const ctx = new Context();
-    const fiber = ctx.plugin({
+    const fiber = ctx.use({
       apply: (inner: Context) => {
         installRebuildRemote(inner, {
           ...depsOf(),

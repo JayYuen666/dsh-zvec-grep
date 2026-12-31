@@ -182,9 +182,9 @@ export async function startHost(
   const load = async (impl: unknown, config?: unknown): Promise<void> => {
     // oxfmt-ignore
     await (
-      // type-escape: 调用宿主插件的 plugin 方法；ctx 是手工替身，只保留该方法
-      ctx as unknown as { plugin: (impl: unknown, config?: unknown) => Promise<unknown> }
-    ).plugin(impl, config);
+      // type-escape: 调用宿主插件的 use 方法；ctx 是手工替身，只保留该方法
+      ctx as unknown as { use: (impl: unknown, config?: unknown) => Promise<unknown> }
+    ).use(impl, config);
   };
   const settings = new StubSettings(ctx);
   // 装载期的任何一步失败都必须把已经付出的资源收回去（见下面 catch）：临时目录、已绑定的
@@ -237,7 +237,7 @@ export async function startHost(
     // 返回的是 Fiber 的 thenable 包装：await 等装载完成，同时拿到 dispose（卸载本插件）。
     // type-escape: loader 替身按宿主 loader 面读取
     const loader = ctx as unknown as {
-      plugin: (
+      use: (
         impl: unknown,
         config?: unknown,
       ) => {
@@ -245,7 +245,7 @@ export async function startHost(
         dispose: () => Promise<unknown>;
       };
     };
-    pluginFiber = loader.plugin(plugin, rowConfig);
+    pluginFiber = loader.use(plugin, rowConfig);
     // 返回的 thenable 包装：await 等装载完成（Promise.resolve 只为让「等待完成」这件事显式）。
     await Promise.resolve(pluginFiber);
   } catch (error) {

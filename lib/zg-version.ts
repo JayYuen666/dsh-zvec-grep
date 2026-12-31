@@ -6,7 +6,7 @@
 // 换成一句能照着做的指引。
 //
 // 取值规则（`zg --version` 实测，0.3.0 现量）：stdout 只有版本号一行，形如 `0.3.0`，
-// exit 0（上游 `zg/src/main.rs` 的 `CliPlan::Version => writeln!(stdout, "{}", env!("CARGO_PKG_VERSION"))`，
+// exit 0（上游 `rust/crates/zg-cli/src/main.rs` 的 `CliPlan::Version => writeln!(stdout, "{}", env!("CARGO_PKG_VERSION"))`，
 // 无产品名前缀——`zg --help` 首行的 `zvec-grep 0.3.0` 是另一处输出，与它不同源）。
 // 解析只认「整串就是一个三段数字版本（`v` 前缀可有可无）」这一种形状：多一行前缀、
 // pre-release 段或比较符说明上游改了输出形态，那时**判为「探测不到」**而不是猜一个
