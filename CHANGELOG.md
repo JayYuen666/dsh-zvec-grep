@@ -2,6 +2,16 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The deviations below are deliberate: version headings carry no release date (publish times are recorded by the registry — `npm view <package> time`), and a release may add sections beyond the standard six, such as `Not changed, deliberately` and `Earlier`.
 
+## 0.2.4
+
+### dsh `0.4.1-alpha.2` 宿主线适配
+
+#### Changed
+
+- **宿主线前移到 `0.4.1-alpha.2`。** `engines.dsh`、dsh 家族 peer 与精确 devDependencies 统一到 `0.4.1-alpha.2`，cordis 家族、`cordis-plugin-timer` 与 schemastery 同步到 `alpha.3` 线；锁文件、工作区生成物与发布断言同步。两份 README 的宿主窗口与 shared 下限说明更新。
+- **无状态宿主工具迁入 `dependencies`。** 按官方「无状态 dsh 工具放 dependencies、仅共享实例放 peerDependencies」口径，将 `@deepseek-ai/schemastery`、`@deepseek-ai/dsh-atomic-write` 与 `@deepseek-ai/dsh-typert-protocol` 移入 `dependencies`；移除不再直接导入的 `dsh-output-retention` peer/dev 声明（由 shared 普通依赖提供），peer 表保留承担 `HarnessError` 身份的 `dsh-error`、兼容性 `dsh` 与可选 `react`/`react-dom`。`test/publish-manifest.test.ts`、双语文档与 `THIRD_PARTY_NOTICES.md` 同步。
+- **Remote 读取与服务注册口对齐新契约。** `src/rebuild-reader.ts`、`src/client-entry.ts` 去掉 `remoteMounterOf(ctx, true)` 与 `ctx.get(name, strict)` 的第二参；`lib/rebuild-remote.ts` 改用 `hasCordisServiceRegistry(ctx)`；`host.ts` 的 `claimInstance` 直接接收原始宿主上下文。`test/host-harness.ts` 复刻 `Symbol.for("cordis.services")` 与 reflect 同源注册表，`test/integration/tools-real.test.ts` 按 `FiberError(PENDING)` 断言缺 settings 注入的装载失败。
+
 ## 0.2.3
 
 ### 宿主 `0.4.1-alpha.1` 适配与 zg HEAD 契约对齐

@@ -490,32 +490,35 @@ function isExactVersion(range: string): boolean {
  * @returns 宿主包名到版本区间
  */
 function hostRanges(manifest: Manifest): Record<string, string> {
-  return { ...manifest.devDependencies, ...manifest.peerDependencies };
+  return {
+    ...manifest.devDependencies,
+    ...manifest.dependencies,
+    ...manifest.peerDependencies,
+  };
 }
 
 /** 宿主 dsh 家族的包名前缀（本组三条判据都要按它筛，收常量）。 */
 const DSH_PREFIX = "@deepseek-ai/dsh-";
 
 describe("宿主依赖的版本形状（升级防线）", () => {
-  it("@deepseek-ai/* 一律不进 dependencies：装出去会在宿主进程里物化第二份", async () => {
-    // 钉的是「全绿但宿主瘫痪」这一类坑，别把它当风格偏好，更别把它「恢复」回去。本插件装进
-    // 消费方 profile 的 pnpm 配置是 `nodeLinker: hoisted` 且 `autoInstallPeers: false`，所以
-    // `dependencies` 里每一枚 @deepseek-ai/* 都会被落成**真实目录**，与宿主进程已经加载的那份
-    // 并存在一起。而 `@deepseek-ai/dsh-tools` 的 TOOL_RUNTIME_SCHEDULER 是普通 Symbol（不是
-    // Symbol.for），符号身份按模块实例计算：宿主的 dsh-agent-loop 用自己那份的 Symbol 去读由
-    // profile 副本挂载出来的 ToolRuntime，得到 undefined，于是 `.prepare(...)` 在**每一次**原生
-    // 工具调用上抛 "Cannot read properties of undefined (reading 'prepare')"，整个 profile 的
-    // 工具一起失效。构建、类型检查与本包测试在此之前全部照绿，判据只能落在 manifest 面上。
-    // 本包的运行期依赖里有若干枚宿主包：产物 host.js 值导入 @deepseek-ai/schemastery（宿主 fork，
-    // `.volatile()` 解析只有它有）、dsh-error、dsh-atomic-write 与 dsh-typert-protocol，
-    // 另经 shared 的文本模块（`internal/tool/text`）值导入 dsh-output-retention；client.js 与其余 dsh-* 全是类型面、编译期
-    // 已擦除。它们落 peer 就够了——裸说明符由宿主那一份解析，peer 与 dev 都不进 profile。
+  it("@deepseek-ai/* 只有无状态工具可以进入 dependencies，共享实例仍留在 peer", async () => {
+    // 官方口径：无状态 dsh 工具放 dependencies，需要与宿主共享实例的宿主包放 peerDependencies。
+    // 共享实例包（如 `@deepseek-ai/dsh-tools`）装成 profile 里的第二份真实目录会按模块实例
+    // 分裂符号身份，构建、类型检查与测试照绿而启动期才炸，判据必须落在 manifest 面。
+    // 本包直接按值导入的无状态工具是 schemastery、dsh-atomic-write 与 dsh-typert-protocol，
+    // 三者走 dependencies；`@deepseek-ai/dsh-error` 承担 HarnessError 的 instanceof 身份，
+    // 必须留在 peer。shared 产物的 output-retention / fs-patch 由 shared 普通依赖提供。
     const { manifest } = await readSurface();
-    const leaked = Object.keys(manifest.dependencies ?? {}).filter((name) =>
-      name.startsWith("@deepseek-ai/"),
+    const STATELESS_HOST_DEPENDENCIES = new Set([
+      "@deepseek-ai/dsh-atomic-write",
+      "@deepseek-ai/dsh-typert-protocol",
+      "@deepseek-ai/schemastery",
+    ]);
+    const leaked = Object.keys(manifest.dependencies ?? {}).filter(
+      (name) => name.startsWith("@deepseek-ai/") && !STATELESS_HOST_DEPENDENCIES.has(name),
     );
 
-    expect(leaked, "这些宿主包会随本包装进 profile，物化出第二份实例").toStrictEqual([]);
+    expect(leaked, "这些宿主包需要与宿主共享实例，不能随本包装进 profile").toStrictEqual([]);
   });
 
   it("devDependencies 里的 dsh-* 家族一律精确钉，不留任何范围算子", async () => {
@@ -782,7 +785,7 @@ describe("发布态运行期依赖（装出去之后才炸的那一类）", () =
     expect([...valueImportedHostPackages('import x from "./local.js";')]).toStrictEqual([]);
   });
 
-  it("shared 产物值导入的宿主包，本包一律在 peer ∪ dev 里提供", async () => {
+  it("shared 产物值导入的宿主包，本包在依赖段或 peer/dev 里提供", async () => {
     // 这一条是被真实故障逼出来的：shared 0.1.4 的 `dist/text.js` 值导入
     // `@deepseek-ai/dsh-output-retention`（本包用它的 `truncateEnd` / `truncateStart`，但从不
     // 直接引那枚宿主包）。缺席时本包的类型检查、构建与 528 条用例全部照绿，故障只在装出去之后
@@ -829,7 +832,7 @@ describe("发布态运行期依赖（装出去之后才炸的那一类）", () =
 });
 
 describe("产物值导入的宿主包必须是非 optional 的 peer", () => {
-  it("host.js 里值导入的宿主包，没有一枚被标成 optional", async () => {
+  it("host.js 里值导入的宿主包都由 dependencies 或非 optional peer 提供", async () => {
     // 判据本体：产物**静态入口** import 的每一枚宿主包，npm 装这个包时必须替我们装齐。
     //
     // 为什么承重：`peerDependenciesMeta` 里的 `optional: true` 在 npm 语义下是「这个 peer 可以
@@ -848,16 +851,20 @@ describe("产物值导入的宿主包必须是非 optional 的 peer", () => {
     );
 
     const { manifest } = await readSurface();
+    const deps = new Set(Object.keys(manifest.dependencies ?? {}));
+    const peer = new Set(Object.keys(manifest.peerDependencies ?? {}));
     const optional = new Set(
       Object.entries(manifest.peerDependenciesMeta ?? {})
         .filter(([, meta]) => meta.optional === true)
         .map(([name]) => name),
     );
-    const offenders = [...imported].filter((name) => optional.has(name)).toSorted();
+    const offenders = [...imported]
+      .filter((name) => !deps.has(name) && (!peer.has(name) || optional.has(name)))
+      .toSorted();
 
     expect(
       offenders,
-      "这些包在产物里是值导入、却标了 optional peer：npm 不会替我们装，装出去就 ERR_MODULE_NOT_FOUND",
+      "这些包在产物里是值导入，却既不在 dependencies 也不是非 optional peer：装出去会 ERR_MODULE_NOT_FOUND",
     ).toStrictEqual([]);
   });
 });

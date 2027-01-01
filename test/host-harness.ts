@@ -442,6 +442,8 @@ export interface ShellMock {
   execute: (spec: unknown) => Promise<MockProc>;
 }
 
+const CORDIS_SERVICES: unique symbol = Symbol.for("cordis.services") as never;
+
 export interface MockCtx {
   /** volatile 引用背后的活值：测试改它 = 设置卡改值（宿主写进同一枚引用，读侧立刻生效）。
    *  初值即导出 Config 的逐字段 `.default()`（复刻 cordis 装载期填默认的那一步）。 */
@@ -493,8 +495,10 @@ export interface MockCtx {
   timerCalls: { fn: () => void; ms: number }[];
   std: { timer: { timeout: (fn: () => void, ms: number) => () => void } };
   get: (name: string) => unknown;
-  /** 官方服务注册口（Remote 服务构造时用）；替身只把它存进 services。 */
+  /** 旧版 reflect 别名：仍与符号服务注册表指向同一份实现。 */
   reflect: { provide: (name: string, instance: unknown) => () => void };
+  /** alpha.2 起 Service 构造函数写入的符号注册表。 */
+  readonly [CORDIS_SERVICES]: { provide: (name: string, instance: unknown) => () => void };
   /** 经 reflect.provide 注册的服务（`ctx.get` 的兜底读取接口）。 */
   services: Record<string, unknown>;
   /** ctx.on(event, handler)：登记事件监听；替身按事件名分桶保存，供 preExecuteOf 串联瀑布。 */
@@ -893,14 +897,28 @@ export function makeCtx(): MockCtx {
   // （造完即用），若出现「造 ctx2 后回头用 ctx」的用例，探测会落到 ctx2 的桩上——那是
   // 用例自己的错。
   setServerProbeFetch(makeServerProbeFetch(shell));
-  const ctx: MockCtx = {
-    services: {
-      // 宿主常态：sandbox-policy 服务在。默认给一份能解析的策略，免得每条结果都挂
-      // 「策略未下发」尾注；要验降级三档的用例各自删掉或替换这一位。
-      sandboxPolicy: {
-        resolve: () => ({ mode: "danger-full-access", workspaceRoot: "/tmp" }),
-      },
+  const services: MockCtx["services"] = {
+    // 宿主常态：sandbox-policy 服务在。默认给一份能解析的策略，免得每条结果都挂
+    // 「策略未下发」尾注；要验降级三档的用例各自删掉或替换这一位。
+    sandboxPolicy: {
+      resolve: () => ({ mode: "danger-full-access", workspaceRoot: "/tmp" }),
     },
+  };
+  const serviceRegistry = {
+    provide(name: string, instance: unknown) {
+      // 复刻真 cordis：同作用域同名再 provide 同步抛（`Service` 构造即走这里）。
+      // 不去重而静默覆盖，会让「第二份装配被锁挡住」这条判据在单测里看不见。
+      if (services[name] !== undefined) {
+        throw new Error(`service "${name}" has been registered`);
+      }
+      services[name] = instance;
+      return () => {
+        services[name] = undefined;
+      };
+    },
+  };
+  const ctx: MockCtx = {
+    services,
     // 复刻 cordis 装载期的结果：volatile 字段的活值 = Config schema 的逐字段默认。
     // 用例要改设置就改这张表（引用现读，等价于用户在设置卡上写了一次）。
     settingsValue: schemaDefaults(),
@@ -1012,19 +1030,8 @@ export function makeCtx(): MockCtx {
       }
       return ctx.services[name];
     },
-    reflect: {
-      provide(name: string, instance: unknown) {
-        // 复刻真 cordis：同作用域同名再 provide 同步抛（`Service` 构造即走这里）。
-        // 不去重而静默覆盖，会让「第二份装配被锁挡住」这条判据在单测里看不见。
-        if (ctx.services[name] !== undefined) {
-          throw new Error(`service "${name}" has been registered`);
-        }
-        ctx.services[name] = instance;
-        return () => {
-          ctx.services[name] = undefined;
-        };
-      },
-    },
+    reflect: serviceRegistry,
+    [CORDIS_SERVICES]: serviceRegistry,
     effect(factory) {
       const dispose = factory();
       if (dispose !== undefined) {

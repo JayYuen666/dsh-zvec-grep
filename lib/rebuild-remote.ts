@@ -39,6 +39,7 @@ import type { SandboxExecutionPolicy } from "@deepseek-ai/dsh-sandbox";
 import type { TimerService } from "@deepseek-ai/cordis-plugin-timer";
 import {
   errorText,
+  hasCordisServiceRegistry,
   jobOutcomeOf,
   isRecord,
   truncateStart,
@@ -994,9 +995,9 @@ export class ZvecRebuildService extends TypertRemoteService {
  * @param deps - 重建读取接口的全部依赖（见 ZvecRebuildDeps）
  */
 export function installRebuildRemote(ctx: Context, deps: ZvecRebuildDeps): boolean {
-  // 替身上下文没有 cordis 的服务注册口（`reflect.provide`）：那是可选读取接口缺席的同一档，
-  // 只该少掉卡片这一栏，绝不该让 apply 当场炸掉（与 danger-guard 的 installStatsRemote 同一种做法）。
-  if (!isRecord(ctx) || !isRecord(ctx.reflect) || typeof ctx.reflect.provide !== "function") {
+  // 探测 Cordis `Service` 构造实际使用的符号服务注册表宿主；替身上下文缺少该注册口是可选
+  // 读取接口缺席的同一档，只少掉卡片这一栏，绝不让 apply 当场炸掉。
+  if (!hasCordisServiceRegistry(ctx)) {
     return false;
   }
   // oxlint-disable-next-line eslint/no-new -- 见函数文档：构造即注册，返回值无意义

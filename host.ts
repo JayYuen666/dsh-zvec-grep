@@ -498,7 +498,7 @@ interface HostCtx {
    *  类型就是官方 `SettingsForms.configure(presentation, owner?: Fiber)` 的那位 `Fiber`。 */
   fiber: Fiber;
   /** 读取服务的类型取官方 `Context["get"]`（installed `@deepseek-ai/cordis/lib/types/reflect.d.ts`
-   *  `get<K extends string & keyof this>(name: K, strict?: boolean): undefined | this[K]`），
+   *  `get<K extends string & keyof this>(name: K): undefined | this[K]`），
    *  本地不再重述一枚 `get`。本包读 `jobs` 与 `sessions` 两枚**可选**服务：它们缺席时只有
    *  对应的一档功能不可用（后台重建 / 委派树解锁），其余照常。`undefined` 是官方语义
    *  （"or `undefined` when not (yet) provided"），故两处调用点都必须每次现读、并按缺席分支统一处理。 */
@@ -3397,7 +3397,8 @@ function apply(ctx: Context, config: Config): void {
   // 一遍本来也不可能成功。锁随那一份的 fiber 卸载自动释放，所以后续装配仍能抢到。
   // 顺序上「后到者让路」与持久性天然一致：双挂只发生在用户经 market 现场启用插件的那一次会话
   // 里（`hot-*.yml` 每次 boot 被 wipe），下一次启动只剩 bundle 层一条，自己就会恢复。
-  if (!claimInstance({ get: host.get, reflect: host.reflect }, INSTANCE_LOCK_KEY)) {
+  // 直接交原始宿主上下文，保留公开 provide / 符号服务注册表宿主；claimInstance 自带能力探测。
+  if (!claimInstance(host, INSTANCE_LOCK_KEY)) {
     console.warn(
       "[zvec-grep] 检测到本插件已在同一作用域内装载：本次装配让路，工具与设置卡由在册的那一份提供。",
     );

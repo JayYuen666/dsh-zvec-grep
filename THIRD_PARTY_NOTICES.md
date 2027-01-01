@@ -33,18 +33,18 @@
 - `@jayyuen66/dsh-plugin-shared`（MIT）：同作者的共享工具库，随包从公共 npm 安装。
 - `zod`（MIT）：设置卡 `src/rebuild-reader.ts` 的 strict codec 用它校验形状；版本走伞根 catalog，
   client 产物按宿主 `PLATFORM_MODULES` 保持 `require("zod")` 外部化。
-- shared 自己的宿主包 peer（含 `@deepseek-ai/dsh-output-retention`）由 dsh 运行时提供——本包必须把
-  这几枚也声明在 peer ∪ dev 上，否则装出去即 `ERR_MODULE_NOT_FOUND`（判据见
-  `test/publish-manifest.test.ts`）。
-- `@deepseek-ai/dsh-fs-patch` 是 shared 的普通依赖，随 shared 安装；本包没有运行期或类型导入，因此
-  不重复声明在 peer 或 devDependencies。`fast-xml-parser` 仅用于 shared 门禁的 SVG 校验，保留在
-  devDependencies，不进入发布包运行期依赖。
+- 无状态 dsh 工具 `@deepseek-ai/schemastery`、`@deepseek-ai/dsh-atomic-write` 与
+  `@deepseek-ai/dsh-typert-protocol`（MIT）作为普通 `dependencies` 随包安装；`@deepseek-ai/dsh-error`
+  需要与宿主共享 `HarnessError` 类身份，留在 `peerDependencies`。
+- `@deepseek-ai/dsh-output-retention` 与 `@deepseek-ai/dsh-fs-patch` 是 shared 的普通依赖，随 shared
+  安装；本包没有直接导入，因此不在本包依赖/peer/dev 中重复声明。`fast-xml-parser` 仅用于 shared
+  门禁的 SVG 校验，保留在 devDependencies，不进入发布包运行期依赖。
 
 ## 宿主：dsh 与 `@deepseek-ai/*`
 
-- 本包只按 dsh 公开的插件接口（cordis 注册入口与 `dsh-*` 的服务类型）编写，不复制宿主代码；按值
-  导入的宿主包走 peer 并在 dev 同版钉版，仅类型使用的宿主包只进 devDependencies，任何宿主包都不进
-  `dependencies`（理由是消费侧安装布局会物化出第二份宿主类型，同文件里那条检查写着）。
+- 本包只按 dsh 公开的插件接口（cordis 注册入口与 `dsh-*` 的服务类型）编写，不复制宿主代码；
+  无状态 dsh 工具放 `dependencies`，需要共享实例的宿主契约走 peer 并在 dev 同版钉版，仅类型使用的
+  宿主包只进 devDependencies。
 
 ## embedding 权重
 

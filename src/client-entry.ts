@@ -919,7 +919,7 @@ export interface ClientCtx {
    * 取远程通道：没装远程通道的部署里卡片仍要照常渲染，把 `remote` 写进 inject 会让整条入口
    * 不激活（见 src/rebuild-reader.ts 的文件头）。
    */
-  get?: (name: string, strict?: boolean) => unknown;
+  get?: (name: string) => unknown;
   /**
    * 官方 `SlotRegistry`（renderer 把它增强进 cordis `Context`，installed
    * `dsh-client-ui-renderer/lib/types/client/index.d.ts`）的**方法子集投影**。取 `Pick`

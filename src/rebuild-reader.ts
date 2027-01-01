@@ -189,7 +189,7 @@ function buildRebuildReader(ctx: RemoteHost, messages: RebuildReaderMessages): R
     // remote 是未写进 inject 的可选服务，cordis 不保证提供方在卡片 apply 之前完成注册：
     // 每次调用现读（与宿主侧可选服务的既定规则一致），缺席时点名抛错——把 apply 期读到
     // 的 undefined 定死，读取器就永远起不来，且没有任何时机重新解析。
-    const mounter = remoteMounterOf(ctx, true);
+    const mounter = remoteMounterOf(ctx);
     if (mounter === undefined) {
       throw new Error(messages.remoteMissing());
     }

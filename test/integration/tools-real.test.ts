@@ -118,14 +118,23 @@ describe("真实宿主：工具执行面", () => {
       }
     }, 60_000);
 
-    it("宿主缺 settings 时 apply 快速失败（宿主服务守卫不是装饰）", async () => {
-      const host = await startHost({ settings: false });
+    it("宿主缺 settings 时插件 fiber 停在 PENDING，不注册任何工具", async () => {
+      // alpha.2 起 await ctx.use 对缺失的 inject 依赖抛 FiberError(PENDING)；装载器保持
+      // 该 fiber 未激活，工具面不暴露，宿主其余插件照常启动。
+      let failure: unknown = null;
       try {
-        // 缺席的那一行 inject 仍在等 ⇒ 插件 fiber 未激活，工具一个都没注册。
-        expect(host.ctx.tools.getAll()).toStrictEqual([]);
-      } finally {
-        await host.dispose();
+        await startHost({ settings: false });
+      } catch (error: unknown) {
+        failure = error;
       }
+
+      expect(failure).toBeInstanceOf(Error);
+
+      const pending = failure as { code?: unknown; inject?: unknown };
+
+      expect(pending.code).toBe("PENDING");
+      expect(Array.isArray(pending.inject)).toBe(true);
+      expect(pending.inject).toContain("settings");
     }, 60_000);
   });
 
